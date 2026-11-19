@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RELIF Exposure Model</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: control rail on the left, map + results on the right; stacks below 900px. */
+:root {
+  --bg: #f4f5f6; --surface: #ffffff; --ink: #1c2228; --muted: #5d6872; --line: #dce1e5;
+  --accent: #c0362c; --accent-ink: #ffffff; --hazard: #2f6db5;
+  --low: #e8b84a; --mid: #e07438; --high: #b02a22; --none: #9aa3ab; --warn-bg: #fdf1e2; --warn-ink: #8a4b08;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111518; --surface: #1a1f24; --ink: #e6eaed; --muted: #9ba6af; --line: #2c343b;
+    --accent: #ec6a5e; --accent-ink: #1a0d0b; --hazard: #5e9de0;
+    --low: #e3bd5b; --mid: #ee8a4f; --high: #f0574a; --none: #6c767e; --warn-bg: #3a2a14; --warn-ink: #f3c27d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111518; --surface: #1a1f24; --ink: #e6eaed; --muted: #9ba6af; --line: #2c343b;
+  --accent: #ec6a5e; --accent-ink: #1a0d0b; --hazard: #5e9de0;
+  --low: #e3bd5b; --mid: #ee8a4f; --high: #f0574a; --none: #6c767e; --warn-bg: #3a2a14; --warn-ink: #f3c27d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-body); }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 22px; letter-spacing: -0.01em; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+.num, td, .tile b { font-variant-numeric: tabular-nums; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+header p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.banner { display: none; margin: 12px 20px 0; padding: 8px 12px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13.5px; }
+.banner.on { display: block; }
+
+.wrap { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; padding: 16px 20px 32px; }
+@media (max-width: 900px) { .wrap { grid-template-columns: 1fr; padding: 12px 16px 28px; } }
+
+aside { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.step-h { display: flex; align-items: center; gap: 8px; }
+.step-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--surface); font: 700 12px var(--font-display); flex: none; }
+.step-h h3 { font-size: 15px; }
+.drop { border: 1.5px dashed var(--line); border-radius: 6px; padding: 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--accent); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop .pick { flex: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); font-size: 13px; font-weight: 600; }
+.drop .fname { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.drop .fname b { color: var(--ink); font-weight: 600; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fields .full { grid-column: 1 / -1; }
+label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+select, input[type=number] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font-size: 13.5px; }
+.radio { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+.radio input { margin-top: 4px; accent-color: var(--accent); }
+.radio small { display: block; color: var(--muted); font-size: 12px; }
+.inline { display: inline-flex; align-items: center; gap: 6px; }
+.inline input { width: 70px; }
+.hint { font-size: 12px; color: var(--muted); margin: 0; }
+.err { font-size: 12.5px; color: var(--high); margin: 0; }
+.btn { border: 1px solid var(--line); background: var(--surface); padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 13.5px; cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); padding: 10px 14px; font-size: 15px; }
+.btn.primary:disabled { opacity: .45; cursor: not-allowed; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pipe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.pipe div { padding: 10px 12px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.pipe div:last-child { border-right: 0; }
+.pipe span { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.pipe b { font: 700 20px var(--font-display); }
+.pipe em { font-style: normal; font-size: 12px; color: var(--muted); }
+@media (max-width: 640px) { .pipe { grid-template-columns: 1fr 1fr; } .pipe div:nth-child(2) { border-right: 0; } .pipe div:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+
+.mapbox { position: relative; height: 540px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+@media (max-width: 640px) { .mapbox { height: 420px; } }
+#map { position: absolute; inset: 0; background: var(--bg); }
+.legend { position: absolute; right: 10px; bottom: 26px; z-index: 900; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 6px; }
+.legend i.dot { border-radius: 50%; width: 9px; height: 9px; margin: 0 9px 0 2px; }
+.info { position: absolute; left: 10px; bottom: 26px; z-index: 900; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; max-width: 280px; display: none; }
+.info.on { display: block; }
+.info table { border-collapse: collapse; }
+.info td { padding: 1px 8px 1px 0; vertical-align: top; overflow-wrap: anywhere; }
+.info td:first-child { color: var(--muted); }
+.info button { position: absolute; top: 2px; right: 4px; border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 16px; }
+.basemap { position: absolute; right: 10px; top: 10px; z-index: 900; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.basemap select { width: auto; padding: 3px 6px; font-size: 13px; }
+.basemap .note { max-width: 190px; color: var(--warn-ink); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { text-align: center; padding: 6px 4px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg label:has(input:checked) { background: var(--ink); color: var(--surface); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.osmbox { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+.osmbox b { color: var(--ink); }
+details { font-size: 12.5px; color: var(--muted); }
+details summary { cursor: pointer; }
+details input[type=text] { width: 100%; margin-top: 4px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); font-size: 12.5px; }
+.hidden { display: none !important; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .tiles { grid-template-columns: 1fr; } }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.tile b { font: 700 28px/1.1 var(--font-display); }
+.tile span { font-size: 13px; color: var(--muted); }
+.tile.warn { border-left: 4px solid var(--mid); }
+.chip { align-self: flex-start; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--warn-bg); color: var(--warn-ink); }
+
+.bands { display: flex; height: 26px; border-radius: 5px; overflow: hidden; background: var(--bg); }
+.bands div { display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; min-width: 0; }
+.bandkey { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--muted); }
+.bandkey i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+
+.tablewrap { overflow: auto; max-height: 360px; border: 1px solid var(--line); border-radius: 6px; }
+table.t { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.t th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.t td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.t tbody tr { cursor: pointer; }
+table.t tbody tr:hover { background: var(--bg); }
+table.t a { color: var(--hazard); }
+.pill { display: inline-block; padding: 0 8px; border-radius: 99px; font-weight: 600; font-size: 12px; color: #fff; }
+.dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 640px) { .dl { grid-template-columns: 1fr; } }
+.dl button { text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.dl button small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.status { font-size: 12.5px; color: var(--muted); min-height: 1em; margin: 0; }
+
+/* required styles */
+
+.leaflet-pane,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-tile-container,
+.leaflet-pane > svg,
+.leaflet-pane > canvas,
+.leaflet-zoom-box,
+.leaflet-image-layer,
+.leaflet-layer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	}
+.leaflet-container {
+	overflow: hidden;
+	}
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	-webkit-user-select: none;
+	   -moz-user-select: none;
+	        user-select: none;
+	  -webkit-user-drag: none;
+	}
+/* Prevents IE11 from highlighting tiles in blue */
+.leaflet-tile::selection {
+	background: transparent;
+}
+/* Safari renders non-retina tile on retina better with this, but Chrome is worse */
+.leaflet-safari .leaflet-tile {
+	image-rendering: -webkit-optimize-contrast;
+	}
+/* hack that prevents hw layers "stretching" when loading new tiles */
+.leaflet-safari .leaflet-tile-container {
+	width: 1600px;
+	height: 1600px;
+	-webkit-transform-origin: 0 0;
+	}
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	display: block;
+	}
+/* .leaflet-container svg: reset svg max-width decleration shipped in Joomla! (joomla.org) 3.x */
+/* .leaflet-container img: map is broken in FF if you have max-width: 100% on tiles */
+.leaflet-container .leaflet-overlay-pane svg {
+	max-width: none !important;
+	max-height: none !important;
+	}
+.leaflet-container .leaflet-marker-pane img,
+.leaflet-container .leaflet-shadow-pane img,
+.leaflet-container .leaflet-tile-pane img,
+.leaflet-container img.leaflet-image-layer,
+.leaflet-container .leaflet-tile {
+	max-width: none !important;
+	max-height: none !important;
+	width: auto;
+	padding: 0;
+	}
+
+.leaflet-container img.leaflet-tile {
+	/* See: https://bugs.chromium.org/p/chromium/issues/detail?id=600120 */
+	mix-blend-mode: plus-lighter;
+}
+
+.leaflet-container.leaflet-touch-zoom {
+	-ms-touch-action: pan-x pan-y;
+	touch-action: pan-x pan-y;
+	}
+.leaflet-container.leaflet-touch-drag {
+	-ms-touch-action: pinch-zoom;
+	/* Fallback for FF which doesn't support pinch-zoom */
+	touch-action: none;
+	touch-action: pinch-zoom;
+}
+.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {
+	-ms-touch-action: none;
+	touch-action: none;
+}
+.leaflet-container {
+	-webkit-tap-highlight-color: transparent;
+}
+.leaflet-container a {
+	-webkit-tap-highlight-color: rgba(51, 181, 229, 0.4);
+}
+.leaflet-tile {
+	filter: inherit;
+	visibility: hidden;
+	}
+.leaflet-tile-loaded {
+	visibility: inherit;
+	}
+.leaflet-zoom-box {
+	width: 0;
+	height: 0;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	z-index: 800;
+	}
+/* workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=888319 */
+.leaflet-overlay-pane svg {
+	-moz-user-select: none;
+	}
+
+.leaflet-pane         { z-index: 400; }
+
+.leaflet-tile-pane    { z-index: 200; }
+.leaflet-overlay-pane { z-index: 400; }
+.leaflet-shadow-pane  { z-index: 500; }
+.leaflet-marker-pane  { z-index: 600; }
+.leaflet-tooltip-pane   { z-index: 650; }
+.leaflet-popup-pane   { z-index: 700; }
+
+.leaflet-map-pane canvas { z-index: 100; }
+.leaflet-map-pane svg    { z-index: 200; }
+
+.leaflet-vml-shape {
+	width: 1px;
+	height: 1px;
+	}
+.lvml {
+	behavior: url(#default#VML);
+	display: inline-block;
+	position: absolute;
+	}
+
+
+/* control positioning */
+
+.leaflet-control {
+	position: relative;
+	z-index: 800;
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+.leaflet-top,
+.leaflet-bottom {
+	position: absolute;
+	z-index: 1000;
+	pointer-events: none;
+	}
+.leaflet-top {
+	top: 0;
+	}
+.leaflet-right {
+	right: 0;
+	}
+.leaflet-bottom {
+	bottom: 0;
+	}
+.leaflet-left {
+	left: 0;
+	}
+.leaflet-control {
+	float: left;
+	clear: both;
+	}
+.leaflet-right .leaflet-control {
+	float: right;
+	}
+.leaflet-top .leaflet-control {
+	margin-top: 10px;
+	}
+.leaflet-bottom .leaflet-control {
+	margin-bottom: 10px;
+	}
+.leaflet-left .leaflet-control {
+	margin-left: 10px;
+	}
+.leaflet-right .leaflet-control {
+	margin-right: 10px;
+	}
+
+
+/* zoom and fade animations */
+
+.leaflet-fade-anim .leaflet-popup {
+	opacity: 0;
+	-webkit-transition: opacity 0.2s linear;
+	   -moz-transition: opacity 0.2s linear;
+	        transition: opacity 0.2s linear;
+	}
+.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {
+	opacity: 1;
+	}
+.leaflet-zoom-animated {
+	-webkit-transform-origin: 0 0;
+	    -ms-transform-origin: 0 0;
+	        transform-origin: 0 0;
+	}
+svg.leaflet-zoom-animated {
+	will-change: transform;
+}
+
+.leaflet-zoom-anim .leaflet-zoom-animated {
+	-webkit-transition: -webkit-transform 0.25s cubic-bezier(0,0,0.25,1);
+	   -moz-transition:    -moz-transform 0.25s cubic-bezier(0,0,0.25,1);
+	        transition:         transform 0.25s cubic-bezier(0,0,0.25,1);
+	}
+.leaflet-zoom-anim .leaflet-tile,
+.leaflet-pan-anim .leaflet-tile {
+	-webkit-transition: none;
+	   -moz-transition: none;
+	        transition: none;
+	}
+
+.leaflet-zoom-anim .leaflet-zoom-hide {
+	visibility: hidden;
+	}
+
+
+/* cursors */
+
+.leaflet-interactive {
+	cursor: pointer;
+	}
+.leaflet-grab {
+	cursor: -webkit-grab;
+	cursor:    -moz-grab;
+	cursor:         grab;
+	}
+.leaflet-crosshair,
+.leaflet-crosshair .leaflet-interactive {
+	cursor: crosshair;
+	}
+.leaflet-popup-pane,
+.leaflet-control {
+	cursor: auto;
+	}
+.leaflet-dragging .leaflet-grab,
+.leaflet-dragging .leaflet-grab .leaflet-interactive,
+.leaflet-dragging .leaflet-marker-draggable {
+	cursor: move;
+	cursor: -webkit-grabbing;
+	cursor:    -moz-grabbing;
+	cursor:         grabbing;
+	}
+
+/* marker & overlays interactivity */
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-image-layer,
+.leaflet-pane > svg path,
+.leaflet-tile-container {
+	pointer-events: none;
+	}
+
+.leaflet-marker-icon.leaflet-interactive,
+.leaflet-image-layer.leaflet-interactive,
+.leaflet-pane > svg path.leaflet-interactive,
+svg.leaflet-image-layer.leaflet-interactive path {
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+
+/* visual tweaks */
+
+.leaflet-container {
+	background: #ddd;
+	outline-offset: 1px;
+	}
+.leaflet-container a {
+	color: #0078A8;
+	}
+.leaflet-zoom-box {
+	border: 2px dotted #38f;
+	background: rgba(255,255,255,0.5);
+	}
+
+
+/* general typography */
+.leaflet-container {
+	font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+	font-size: 12px;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	}
+
+
+/* general toolbar styles */
+
+.leaflet-bar {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+	border-radius: 4px;
+	}
+.leaflet-bar a {
+	background-color: #fff;
+	border-bottom: 1px solid #ccc;
+	width: 26px;
+	height: 26px;
+	line-height: 26px;
+	display: block;
+	text-align: center;
+	text-decoration: none;
+	color: black;
+	}
+.leaflet-bar a,
+.leaflet-control-layers-toggle {
+	background-position: 50% 50%;
+	background-repeat: no-repeat;
+	display: block;
+	}
+.leaflet-bar a:hover,
+.leaflet-bar a:focus {
+	background-color: #f4f4f4;
+	}
+.leaflet-bar a:first-child {
+	border-top-left-radius: 4px;
+	border-top-right-radius: 4px;
+	}
+.leaflet-bar a:last-child {
+	border-bottom-left-radius: 4px;
+	border-bottom-right-radius: 4px;
+	border-bottom: none;
+	}
+.leaflet-bar a.leaflet-disabled {
+	cursor: default;
+	background-color: #f4f4f4;
+	color: #bbb;
+	}
+
+.leaflet-touch .leaflet-bar a {
+	width: 30px;
+	height: 30px;
+	line-height: 30px;
+	}
+.leaflet-touch .leaflet-bar a:first-child {
+	border-top-left-radius: 2px;
+	border-top-right-radius: 2px;
+	}
+.leaflet-touch .leaflet-bar a:last-child {
+	border-bottom-left-radius: 2px;
+	border-bottom-right-radius: 2px;
+	}
+
+/* zoom control */
+
+.leaflet-control-zoom-in,
+.leaflet-control-zoom-out {
+	font: bold 18px 'Lucida Console', Monaco, monospace;
+	text-indent: 1px;
+	}
+
+.leaflet-touch .leaflet-control-zoom-in, .leaflet-touch .leaflet-control-zoom-out  {
+	font-size: 22px;
+	}
+
+
+/* layers control */
+
+.leaflet-control-layers {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+	background: #fff;
+	border-radius: 5px;
+	}
+.leaflet-control-layers-toggle {
+	background-image: none;
+	width: 36px;
+	height: 36px;
+	}
+.leaflet-retina .leaflet-control-layers-toggle {
+	background-image: none;
+	background-size: 26px 26px;
+	}
+.leaflet-touch .leaflet-control-layers-toggle {
+	width: 44px;
+	height: 44px;
+	}
+.leaflet-control-layers .leaflet-control-layers-list,
+.leaflet-control-layers-expanded .leaflet-control-layers-toggle {
+	display: none;
+	}
+.leaflet-control-layers-expanded .leaflet-control-layers-list {
+	display: block;
+	position: relative;
+	}
+.leaflet-control-layers-expanded {
+	padding: 6px 10px 6px 6px;
+	color: #333;
+	background: #fff;
+	}
+.leaflet-control-layers-scrollbar {
+	overflow-y: scroll;
+	overflow-x: hidden;
+	padding-right: 5px;
+	}
+.leaflet-control-layers-selector {
+	margin-top: 2px;
+	position: relative;
+	top: 1px;
+	}
+.leaflet-control-layers label {
+	display: block;
+	font-size: 13px;
+	font-size: 1.08333em;
+	}
+.leaflet-control-layers-separator {
+	height: 0;
+	border-top: 1px solid #ddd;
+	margin: 5px -10px 5px -6px;
+	}
+
+/* Default icon URLs */
+.leaflet-default-icon-path { /* used only in path-guessing heuristic, see L.Icon.Default */
+	background-image: none;
+	}
+
+
+/* attribution and scale controls */
+
+.leaflet-container .leaflet-control-attribution {
+	background: #fff;
+	background: rgba(255, 255, 255, 0.8);
+	margin: 0;
+	}
+.leaflet-control-attribution,
+.leaflet-control-scale-line {
+	padding: 0 5px;
+	color: #333;
+	line-height: 1.4;
+	}
+.leaflet-control-attribution a {
+	text-decoration: none;
+	}
+.leaflet-control-attribution a:hover,
+.leaflet-control-attribution a:focus {
+	text-decoration: underline;
+	}
+.leaflet-attribution-flag {
+	display: inline !important;
+	vertical-align: baseline !important;
+	width: 1em;
+	height: 0.6669em;
+	}
+.leaflet-left .leaflet-control-scale {
+	margin-left: 5px;
+	}
+.leaflet-bottom .leaflet-control-scale {
+	margin-bottom: 5px;
+	}
+.leaflet-control-scale-line {
+	border: 2px solid #777;
+	border-top: none;
+	line-height: 1.1;
+	padding: 2px 5px 1px;
+	white-space: nowrap;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	background: rgba(255, 255, 255, 0.8);
+	text-shadow: 1px 1px #fff;
+	}
+.leaflet-control-scale-line:not(:first-child) {
+	border-top: 2px solid #777;
+	border-bottom: none;
+	margin-top: -2px;
+	}
+.leaflet-control-scale-line:not(:first-child):not(:last-child) {
+	border-bottom: 2px solid #777;
+	}
+
+.leaflet-touch .leaflet-control-attribution,
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	box-shadow: none;
+	}
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	border: 2px solid rgba(0,0,0,0.2);
+	background-clip: padding-box;
+	}
+
+
+/* popup */
+
+.leaflet-popup {
+	position: absolute;
+	text-align: center;
+	margin-bottom: 20px;
+	}
+.leaflet-popup-content-wrapper {
+	padding: 1px;
+	text-align: left;
+	border-radius: 12px;
+	}
+.leaflet-popup-content {
+	margin: 13px 24px 13px 20px;
+	line-height: 1.3;
+	font-size: 13px;
+	font-size: 1.08333em;
+	min-height: 1px;
+	}
+.leaflet-popup-content p {
+	margin: 17px 0;
+	margin: 1.3em 0;
+	}
+.leaflet-popup-tip-container {
+	width: 40px;
+	height: 20px;
+	position: absolute;
+	left: 50%;
+	margin-top: -1px;
+	margin-left: -20px;
+	overflow: hidden;
+	pointer-events: none;
+	}
+.leaflet-popup-tip {
+	width: 17px;
+	height: 17px;
+	padding: 1px;
+
+	margin: -10px auto 0;
+	pointer-events: auto;
+
+	-webkit-transform: rotate(45deg);
+	   -moz-transform: rotate(45deg);
+	    -ms-transform: rotate(45deg);
+	        transform: rotate(45deg);
+	}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+	background: white;
+	color: #333;
+	box-shadow: 0 3px 14px rgba(0,0,0,0.4);
+	}
+.leaflet-container a.leaflet-popup-close-button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	border: none;
+	text-align: center;
+	width: 24px;
+	height: 24px;
+	font: 16px/24px Tahoma, Verdana, sans-serif;
+	color: #757575;
+	text-decoration: none;
+	background: transparent;
+	}
+.leaflet-container a.leaflet-popup-close-button:hover,
+.leaflet-container a.leaflet-popup-close-button:focus {
+	color: #585858;
+	}
+.leaflet-popup-scrolled {
+	overflow: auto;
+	}
+
+.leaflet-oldie .leaflet-popup-content-wrapper {
+	-ms-zoom: 1;
+	}
+.leaflet-oldie .leaflet-popup-tip {
+	width: 24px;
+	margin: 0 auto;
+
+	-ms-filter: "progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678)";
+	filter: progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678);
+	}
+
+.leaflet-oldie .leaflet-control-zoom,
+.leaflet-oldie .leaflet-control-layers,
+.leaflet-oldie .leaflet-popup-content-wrapper,
+.leaflet-oldie .leaflet-popup-tip {
+	border: 1px solid #999;
+	}
+
+
+/* div icon */
+
+.leaflet-div-icon {
+	background: #fff;
+	border: 1px solid #666;
+	}
+
+
+/* Tooltip */
+/* Base styles for the element that has a tooltip */
+.leaflet-tooltip {
+	position: absolute;
+	padding: 6px;
+	background-color: #fff;
+	border: 1px solid #fff;
+	border-radius: 3px;
+	color: #222;
+	white-space: nowrap;
+	-webkit-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+	pointer-events: none;
+	box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+	}
+.leaflet-tooltip.leaflet-interactive {
+	cursor: pointer;
+	pointer-events: auto;
+	}
+.leaflet-tooltip-top:before,
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	position: absolute;
+	pointer-events: none;
+	border: 6px solid transparent;
+	background: transparent;
+	content: "";
+	}
+
+/* Directions */
+
+.leaflet-tooltip-bottom {
+	margin-top: 6px;
+}
+.leaflet-tooltip-top {
+	margin-top: -6px;
+}
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-top:before {
+	left: 50%;
+	margin-left: -6px;
+	}
+.leaflet-tooltip-top:before {
+	bottom: 0;
+	margin-bottom: -12px;
+	border-top-color: #fff;
+	}
+.leaflet-tooltip-bottom:before {
+	top: 0;
+	margin-top: -12px;
+	margin-left: -6px;
+	border-bottom-color: #fff;
+	}
+.leaflet-tooltip-left {
+	margin-left: -6px;
+}
+.leaflet-tooltip-right {
+	margin-left: 6px;
+}
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	top: 50%;
+	margin-top: -6px;
+	}
+.leaflet-tooltip-left:before {
+	right: 0;
+	margin-right: -12px;
+	border-left-color: #fff;
+	}
+.leaflet-tooltip-right:before {
+	left: 0;
+	margin-left: -12px;
+	border-right-color: #fff;
+	}
+
+/* Printing */
+
+@media print {
+	/* Prevent printers from removing background-images of controls. */
+	.leaflet-control {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+		}
+	}
+
+/* Leaflet overrides */
+.leaflet-container { background: var(--bg); font-family: var(--font-body); }
+.leaflet-bar, .leaflet-touch .leaflet-bar { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); box-shadow: none; }
+.leaflet-bar a, .leaflet-touch .leaflet-bar a { width: 32px; height: 32px; line-height: 30px; background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); font: 600 18px var(--font-body); }
+.leaflet-bar a:last-child { border-bottom: 0; }
+.leaflet-bar a:hover { background: var(--bg); color: var(--ink); }
+.leaflet-control-attribution { font-size: 10.5px; }
+.leaflet-control-attribution a { color: var(--hazard); }
+</style>
+</head>
+<body>
+<header>
+  <h1>RELIF Exposure Model</h1>
+  <p>Household survey → building footprints → hazard extent. Your files are processed in this browser and are not uploaded anywhere.</p>
+</header>
+<div class="banner" id="exBanner"><b>Example data.</b> A made-up riverside village with 137 buildings, 81 survey rows and a flood extent, so you can see how the model behaves. Load your own files on the left to replace it.</div>
+
+<div class="wrap">
+<aside>
+  <section class="card" aria-labelledby="s1">
+    <div class="step-h"><span class="step-n">1</span><h3 id="s1">Household survey</h3></div>
+    <label class="drop" id="dropSurvey"><input type="file" id="fSurvey" accept=".csv,.txt,text/csv"><span class="pick">Choose CSV</span><span class="fname" id="nSurvey">KoBo / ODK export with GPS columns</span></label>
+    <div class="fields">
+      <label class="f">Latitude field<select id="latField"></select></label>
+      <label class="f">Longitude field<select id="lonField"></select></label>
+      <label class="f full">Risk field<select id="riskField"></select></label>
+    </div>
+    <p class="err" id="eSurvey"></p>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <div class="step-h"><span class="step-n">2</span><h3 id="s2">Buildings</h3></div>
+    <div class="seg" role="radiogroup" aria-label="Where buildings come from">
+      <label><input type="radio" name="bsrc" value="osm" id="srcOsm" checked>From OpenStreetMap</label>
+      <label><input type="radio" name="bsrc" value="file" id="srcFile">Upload a file</label>
+    </div>
+    <div class="osmbox" id="osmBox">
+      <span id="osmStatus">Buildings are downloaded from OpenStreetMap around your survey points when you run the model.</span>
+      <details><summary>Overpass server</summary><input type="text" id="endpoint" value="https://overpass-api.de/api/interpreter" aria-label="Overpass API endpoint" spellcheck="false"></details>
+      <span class="hint">Building data © OpenStreetMap contributors, available under the ODbL.</span>
+    </div>
+    <label class="drop hidden" id="dropBuild"><input type="file" id="fBuild" accept=".geojson,.json,.zip"><span class="pick">Choose file</span><span class="fname" id="nBuild">GeoJSON or zipped shapefile, polygons</span></label>
+    <p class="err" id="eBuild"></p>
+  </section>
+
+  <section class="card" aria-labelledby="s3">
+    <div class="step-h"><span class="step-n">3</span><h3 id="s3">Disaster event</h3></div>
+    <label class="drop" id="dropHaz"><input type="file" id="fHaz" accept=".geojson,.json,.zip"><span class="pick">Choose file</span><span class="fname" id="nHaz">Hazard extent polygons (flood, landslide…)</span></label>
+    <p class="err" id="eHaz"></p>
+  </section>
+
+  <section class="card" aria-labelledby="s4">
+    <h2 id="s4">Matching households to buildings</h2>
+    <label class="radio"><input type="radio" name="join" value="inside" id="jInside"><span>Point must fall inside the footprint<small>Same as the QGIS model. Misses households whose GPS fix landed outside the building.</small></span></label>
+    <label class="radio"><input type="radio" name="join" value="nearest" id="jNear" checked><span>Nearest footprint within <span class="inline"><input type="number" id="maxDist" value="25" min="0" max="500" step="5" aria-label="Maximum distance in metres"> m</span><small>Recommended for phone GPS, which is often 5–15 m off.</small></span></label>
+    <label class="f">When several households share a building
+      <select id="multi">
+        <option value="each">Keep one row per household (same as QGIS model)</option>
+        <option value="max" selected>One row per building, highest risk</option>
+        <option value="mean">One row per building, average risk</option>
+      </select>
+    </label>
+    <button class="btn primary" id="runBtn" type="button">Run model</button>
+    <p class="status" id="status" role="status"></p>
+    <div class="row">
+      <button class="btn" id="exBtn" type="button">Load example data</button>
+      <button class="btn" id="clearBtn" type="button">Clear all</button>
+    </div>
+    <p class="hint">Coordinates must be WGS 84 longitude/latitude (EPSG:4326). In QGIS: right-click the layer → Export → Save Features As → GeoJSON, CRS EPSG:4326.</p>
+  </section>
+</aside>
+
+<main>
+  <div class="pipe" aria-label="Model steps">
+    <div><span>Points from table</span><b id="p1">–</b><em id="p1s">households with GPS</em></div>
+    <div><span>Join by location</span><b id="p2">–</b><em id="p2s">buildings with risk</em></div>
+    <div><span>Select by location</span><b id="p3">–</b><em id="p3s">intersect the hazard</em></div>
+    <div><span>Extract selected</span><b id="p4">–</b><em id="p4s">output rows</em></div>
+  </div>
+
+  <div class="mapbox">
+    <div id="map" aria-label="Map of buildings, households and hazard extent"></div>
+    <div class="basemap"><label for="basemap">Basemap</label>
+      <select id="basemap">
+        <option value="hot">OSM Humanitarian</option>
+        <option value="osm">OSM Standard</option>
+        <option value="esri">Esri World Imagery</option>
+        <option value="none">None</option>
+      </select>
+      <span class="note hidden" id="baseNote"></span>
+    </div>
+    <div class="legend" id="legend">
+      <div><i style="background:var(--hazard);opacity:.35;outline:1.5px dashed var(--hazard)"></i>Disaster event</div>
+      <div><i style="background:var(--none);opacity:.45"></i>Building, no survey match</div>
+      <div><i style="background:var(--low)"></i><span id="lgLow">Low risk</span></div>
+      <div><i style="background:var(--mid)"></i><span id="lgMid">Medium risk</span></div>
+      <div><i style="background:var(--high)"></i><span id="lgHigh">High risk</span></div>
+      <div><i style="background:transparent;outline:2px solid var(--ink)"></i>Affected (in hazard)</div>
+      <div><i class="dot" style="background:var(--ink)"></i>Household, matched</div>
+      <div><i class="dot" style="background:transparent;outline:2px solid var(--mid)"></i>Household, not matched</div>
+    </div>
+    <div class="info" id="info"><button type="button" id="infoX" aria-label="Close details">×</button><div id="infoBody"></div></div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><span>Buildings affected</span><b id="tB">–</b><span id="tBs"></span></div>
+    <div class="tile"><span>Surveyed households affected</span><b id="tH">–</b><span id="tHs"></span></div>
+    <div class="tile" id="tUtile"><span>Households not matched to a building</span><b id="tU">–</b><span id="tUs"></span></div>
+  </div>
+
+  <section class="card" aria-labelledby="rb">
+    <h2 id="rb">Risk of affected households</h2>
+    <div class="bands" id="bands"></div>
+    <div class="bandkey" id="bandkey"></div>
+  </section>
+
+  <section class="card" aria-labelledby="ab">
+    <h2 id="ab">Affected buildings, highest risk first</h2>
+    <div class="tablewrap"><table class="t"><thead><tr><th>Building</th><th>Risk</th><th>Households</th><th>Latitude</th><th>Longitude</th></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="hint">Select a row to zoom to the building.</p>
+  </section>
+
+  <section class="card" aria-labelledby="dlh">
+    <h2 id="dlh">Outputs</h2>
+    <div class="dl">
+      <button class="btn" type="button" id="dl1">Buildings with Risk<small id="dl1s">GeoJSON (.json), opens in QGIS</small></button>
+      <button class="btn" type="button" id="dl2">Buildings Affected<small id="dl2s">GeoJSON (.json), opens in QGIS</small></button>
+      <button class="btn" type="button" id="dl3">Affected buildings table<small>CSV with centroid coordinates</small></button>
+    </div>
+    <p class="status" id="dlStatus" role="status"></p>
+  </section>
+</main>
+</div>
+
+<script src="vendor/leaflet-1.9.4.js"></script>
+<script src="vendor/papaparse-5.4.1.min.js"></script>
+<script src="vendor/shpjs-4.0.4.min.js"></script>
+<script>
+/* OSM buildings via Overpass: tiling around survey points + Overpass JSON -> GeoJSON. */
+var RELIF_OSM = (function () {
+  var TILE = 0.02; // degrees (~2.2 km)
+
+  /* Tiles that contain at least one survey point, each padded by padM metres. */
+  function tilesForPoints(pts, padM) {
+    var seen = new Map();
+    pts.forEach(function (p) {
+      var i = Math.floor(p.lon / TILE), j = Math.floor(p.lat / TILE), k = i + ',' + j;
+      if (!seen.has(k)) seen.set(k, [i, j, p.lat]);
+    });
+    return Array.from(seen.values()).map(function (t) {
+      var dLat = padM / 110574, dLon = padM / (111320 * Math.cos(t[2] * Math.PI / 180));
+      return { key: t[0] + ',' + t[1], s: t[1] * TILE - dLat, w: t[0] * TILE - dLon, n: (t[1] + 1) * TILE + dLat, e: (t[0] + 1) * TILE + dLon };
+    });
+  }
+  function query(t) {
+    var bb = [t.s, t.w, t.n, t.e].map(function (v) { return v.toFixed(6); }).join(',');
+    return '[out:json][timeout:120];(way["building"](' + bb + ');relation["building"]["type"="multipolygon"](' + bb + '););out geom;';
+  }
+
+  function ll(g) { return g.map(function (c) { return [c.lon, c.lat]; }); }
+  function closed(r) { return r.length > 3 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1]; }
+  /* Join open way segments into closed rings. */
+  function stitch(lines) {
+    var rings = [], open = [];
+    lines.forEach(function (l) { if (l.length < 2) return; if (closed(l)) rings.push(l); else open.push(l.slice()); });
+    var eq = function (a, b) { return a[0] === b[0] && a[1] === b[1]; };
+    while (open.length) {
+      var cur = open.shift(), grew = true;
+      while (!eq(cur[0], cur[cur.length - 1]) && grew) {
+        grew = false;
+        for (var i = 0; i < open.length; i++) {
+          var s = open[i], end = cur[cur.length - 1];
+          if (eq(end, s[0])) cur = cur.concat(s.slice(1));
+          else if (eq(end, s[s.length - 1])) cur = cur.concat(s.slice(0, -1).reverse());
+          else if (eq(cur[0], s[s.length - 1])) cur = s.slice(0, -1).concat(cur);
+          else if (eq(cur[0], s[0])) cur = s.slice(1).reverse().concat(cur);
+          else continue;
+          open.splice(i, 1); grew = true; break;
+        }
+      }
+      if (closed(cur)) rings.push(cur);
+    }
+    return rings;
+  }
+  function inRing(x, y, ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function props(el) {
+    var p = { osm_id: el.type + '/' + el.id };
+    var t = el.tags || {};
+    ['building', 'name', 'building:levels', 'building:material', 'roof:material', 'amenity', 'addr:housenumber', 'addr:street'].forEach(function (k) { if (t[k] !== undefined) p[k] = t[k]; });
+    return p;
+  }
+  /* Overpass JSON (out geom) -> features, deduped through `seen` */
+  function toFeatures(json, seen) {
+    var out = [];
+    (json.elements || []).forEach(function (el) {
+      var id = el.type + '/' + el.id;
+      if (seen && seen.has(id)) return;
+      var geom = null;
+      if (el.type === 'way' && el.geometry) {
+        var r = ll(el.geometry);
+        if (!closed(r)) return;
+        geom = { type: 'Polygon', coordinates: [r] };
+      } else if (el.type === 'relation' && el.members) {
+        var outer = stitch(el.members.filter(function (m) { return m.type === 'way' && m.geometry && m.role !== 'inner'; }).map(function (m) { return ll(m.geometry); }));
+        var inner = stitch(el.members.filter(function (m) { return m.type === 'way' && m.geometry && m.role === 'inner'; }).map(function (m) { return ll(m.geometry); }));
+        if (!outer.length) return;
+        var polys = outer.map(function (o) { return [o]; });
+        inner.forEach(function (h) {
+          for (var i = 0; i < polys.length; i++) if (inRing(h[0][0], h[0][1], polys[i][0])) { polys[i].push(h); break; }
+        });
+        geom = polys.length === 1 ? { type: 'Polygon', coordinates: polys[0] } : { type: 'MultiPolygon', coordinates: polys };
+      }
+      if (!geom) return;
+      if (seen) seen.add(id);
+      out.push({ type: 'Feature', properties: props(el), geometry: geom });
+    });
+    return out;
+  }
+
+  var ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function fetchTile(t, endpoints, signal) {
+    var body = 'data=' + encodeURIComponent(query(t));
+    var attempt = function (k) {
+      var url = endpoints[k % endpoints.length];
+      return fetch(url, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: signal })
+        .then(function (res) {
+          if (res.ok) return res.json();
+          var e = new Error('OSM server answered ' + res.status + (res.status === 429 ? ' (too many requests)' : res.status === 504 ? ' (busy)' : ''));
+          e.retry = res.status === 429 || res.status >= 500; throw e;
+        })
+        .catch(function (e) {
+          if (e.name === 'AbortError') throw e;
+          if (k >= 3) throw e;
+          return sleep(k === 0 ? 2000 : 6000).then(function () { return attempt(k + 1); });
+        });
+    };
+    return attempt(0);
+  }
+  /* Fetch buildings for all tiles, sequentially, reporting progress. */
+  function fetchBuildings(pts, padM, opts) {
+    opts = opts || {};
+    var tiles = tilesForPoints(pts, padM), seen = new Set(), feats = [], stamp = null, i = 0;
+    var endpoints = opts.endpoint ? [opts.endpoint].concat(ENDPOINTS.filter(function (e) { return e !== opts.endpoint; })) : ENDPOINTS;
+    function next() {
+      if (i >= tiles.length) return Promise.resolve({ type: 'FeatureCollection', features: feats, osm_base: stamp, tiles: tiles.length });
+      var t = tiles[i];
+      if (opts.onProgress) opts.onProgress(i, tiles.length, feats.length);
+      return fetchTile(t, endpoints, opts.signal).then(function (json) {
+        if (json.osm3s && json.osm3s.timestamp_osm_base) stamp = json.osm3s.timestamp_osm_base;
+        if (json.remark && /runtime error|timed out/i.test(json.remark)) throw new Error('OSM server stopped the query: ' + json.remark);
+        feats = feats.concat(toFeatures(json, seen));
+        i++;
+        return (i < tiles.length ? sleep(400) : Promise.resolve()).then(next);
+      });
+    }
+    return next();
+  }
+  return { tilesForPoints: tilesForPoints, query: query, toFeatures: toFeatures, stitch: stitch, fetchBuildings: fetchBuildings, ENDPOINTS: ENDPOINTS };
+})();
+if (typeof module !== 'undefined') module.exports = RELIF_OSM;
+
+</script>
+<script>
+/* RELIF engine: pure geometry + the four model steps. No DOM. */
+var RELIF = (function () {
+  var M_LAT = 110574, M_LON = 111320;
+
+  function polygonsOf(g) {
+    if (!g) return [];
+    if (g.type === 'Polygon') return [g.coordinates];
+    if (g.type === 'MultiPolygon') return g.coordinates;
+    if (g.type === 'GeometryCollection') return g.geometries.reduce(function (a, x) { return a.concat(polygonsOf(x)); }, []);
+    return [];
+  }
+  function bboxOf(polys) {
+    var b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (var p = 0; p < polys.length; p++) {
+      var r = polys[p][0] || [];
+      for (var i = 0; i < r.length; i++) {
+        var x = r[i][0], y = r[i][1];
+        if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y;
+        if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+      }
+    }
+    return b;
+  }
+  function bboxOverlap(a, b) { return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]; }
+
+  function inRing(x, y, ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function inPolys(x, y, polys) {
+    for (var p = 0; p < polys.length; p++) {
+      var poly = polys[p];
+      if (!poly.length || !inRing(x, y, poly[0])) continue;
+      var hole = false;
+      for (var h = 1; h < poly.length; h++) if (inRing(x, y, poly[h])) { hole = true; break; }
+      if (!hole) return true;
+    }
+    return false;
+  }
+  /* distance in metres from lon/lat point to polygon boundary (0 if inside) */
+  function distToPolys(lon, lat, polys) {
+    if (inPolys(lon, lat, polys)) return 0;
+    var kx = Math.cos(lat * Math.PI / 180) * M_LON, ky = M_LAT, best = Infinity;
+    for (var p = 0; p < polys.length; p++) for (var r = 0; r < polys[p].length; r++) {
+      var ring = polys[p][r];
+      for (var i = 0; i < ring.length - 1; i++) {
+        var ax = (ring[i][0] - lon) * kx, ay = (ring[i][1] - lat) * ky;
+        var bx = (ring[i + 1][0] - lon) * kx, by = (ring[i + 1][1] - lat) * ky;
+        var dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+        var t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+        var cx = ax + t * dx, cy = ay + t * dy, d = cx * cx + cy * cy;
+        if (d < best) best = d;
+      }
+    }
+    return Math.sqrt(best);
+  }
+
+  function Grid(cell) { this.cell = cell; this.cells = new Map(); this.stamp = null; this.tick = 0; }
+  Grid.prototype.insert = function (b, id) {
+    var c = this.cell;
+    for (var i = Math.floor(b[0] / c); i <= Math.floor(b[2] / c); i++)
+      for (var j = Math.floor(b[1] / c); j <= Math.floor(b[3] / c); j++) {
+        var k = i + ',' + j, a = this.cells.get(k);
+        if (!a) this.cells.set(k, a = []);
+        a.push(id);
+      }
+  };
+  Grid.prototype.query = function (b, n) {
+    if (!this.stamp || this.stamp.length < n) this.stamp = new Int32Array(n);
+    this.tick++;
+    var out = [], c = this.cell;
+    for (var i = Math.floor(b[0] / c); i <= Math.floor(b[2] / c); i++)
+      for (var j = Math.floor(b[1] / c); j <= Math.floor(b[3] / c); j++) {
+        var a = this.cells.get(i + ',' + j);
+        if (!a) continue;
+        for (var k = 0; k < a.length; k++) if (this.stamp[a[k]] !== this.tick) { this.stamp[a[k]] = this.tick; out.push(a[k]); }
+      }
+    return out;
+  };
+
+  function orient(ax, ay, bx, by, cx, cy) { var v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); return v > 0 ? 1 : v < 0 ? -1 : 0; }
+  function onSeg(ax, ay, bx, by, cx, cy) { return Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) && Math.min(ay, by) <= cy && cy <= Math.max(ay, by); }
+  function segsTouch(a, b, c, d) {
+    var o1 = orient(a[0], a[1], b[0], b[1], c[0], c[1]), o2 = orient(a[0], a[1], b[0], b[1], d[0], d[1]);
+    var o3 = orient(c[0], c[1], d[0], d[1], a[0], a[1]), o4 = orient(c[0], c[1], d[0], d[1], b[0], b[1]);
+    if (o1 !== o2 && o3 !== o4) return true;
+    if (!o1 && onSeg(a[0], a[1], b[0], b[1], c[0], c[1])) return true;
+    if (!o2 && onSeg(a[0], a[1], b[0], b[1], d[0], d[1])) return true;
+    if (!o3 && onSeg(c[0], c[1], d[0], d[1], a[0], a[1])) return true;
+    if (!o4 && onSeg(c[0], c[1], d[0], d[1], b[0], b[1])) return true;
+    return false;
+  }
+
+  /* Hazard index: polygons (each part separately) + segment grid */
+  function buildHazard(features) {
+    var parts = [];
+    features.forEach(function (f) {
+      polygonsOf(f.geometry).forEach(function (poly) { if (poly.length && poly[0].length > 2) parts.push({ poly: poly, bbox: bboxOf([poly]) }); });
+    });
+    var all = [Infinity, Infinity, -Infinity, -Infinity], segs = [];
+    parts.forEach(function (p) {
+      all = [Math.min(all[0], p.bbox[0]), Math.min(all[1], p.bbox[1]), Math.max(all[2], p.bbox[2]), Math.max(all[3], p.bbox[3])];
+      p.poly.forEach(function (ring) { for (var i = 0; i < ring.length - 1; i++) segs.push([ring[i], ring[i + 1]]); });
+    });
+    var cell = Math.max(0.0005, Math.min(0.05, Math.sqrt(((all[2] - all[0]) * (all[3] - all[1]) || 1e-6) / Math.max(1, segs.length / 4))));
+    var g = new Grid(cell);
+    segs.forEach(function (s, i) { g.insert([Math.min(s[0][0], s[1][0]), Math.min(s[0][1], s[1][1]), Math.max(s[0][0], s[1][0]), Math.max(s[0][1], s[1][1])], i); });
+    var gp = new Grid(cell * 4);
+    parts.forEach(function (p, i) { gp.insert(p.bbox, i); });
+    return { parts: parts, segs: segs, grid: g, partGrid: gp, bbox: all };
+  }
+  /* QGIS "intersects": shares any point (touching counts) */
+  function intersectsHazard(polys, bbox, H) {
+    if (!H.parts.length || !bboxOverlap(bbox, H.bbox)) return false;
+    var cand = H.partGrid.query(bbox, H.parts.length).filter(function (i) { return bboxOverlap(bbox, H.parts[i].bbox); });
+    if (!cand.length) return false;
+    // 1. any edge touches a hazard edge
+    for (var p = 0; p < polys.length; p++) for (var r = 0; r < polys[p].length; r++) {
+      var ring = polys[p][r];
+      for (var i = 0; i < ring.length - 1; i++) {
+        var a = ring[i], b = ring[i + 1];
+        var sb = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+        var ss = H.grid.query(sb, H.segs.length);
+        for (var k = 0; k < ss.length; k++) if (segsTouch(a, b, H.segs[ss[k]][0], H.segs[ss[k]][1])) return true;
+      }
+    }
+    // 2. no crossings: building fully inside a hazard part, or a part fully inside the building
+    for (var c = 0; c < cand.length; c++) {
+      var part = H.parts[cand[c]];
+      for (var q = 0; q < polys.length; q++) {
+        var v = polys[q][0][0];
+        if (inPolys(v[0], v[1], [part.poly])) return true;
+      }
+      var hv = part.poly[0][0];
+      if (part.bbox[0] >= bbox[0] && part.bbox[2] <= bbox[2] && part.bbox[1] >= bbox[1] && part.bbox[3] <= bbox[3] && inPolys(hv[0], hv[1], polys)) return true;
+    }
+    return false;
+  }
+
+  function parseNum(v) {
+    if (v === null || v === undefined) return NaN;
+    if (typeof v === 'number') return v;
+    var s = String(v).trim();
+    if (!s) return NaN;
+    if (s.indexOf(',') >= 0 && s.indexOf('.') < 0) s = s.replace(',', '.');
+    return Number(s);
+  }
+  function riskValue(v) { var n = parseNum(v); return isFinite(n) ? n : (v === undefined || v === '' ? null : v); }
+
+  function centroid(polys) {
+    var b = bboxOf(polys); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  }
+
+  /*
+   opts: rows, latField, lonField, riskField, buildings (features), hazard (features),
+         joinMode 'inside'|'nearest', maxDist (m), multiMode 'each'|'max'|'mean'
+  */
+  function run(o) {
+    // Step 1: create points layer from table
+    var points = [], invalid = 0;
+    o.rows.forEach(function (row, i) {
+      var lat = parseNum(row[o.latField]), lon = parseNum(row[o.lonField]);
+      if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) { invalid++; return; }
+      points.push({ i: i, lon: lon, lat: lat, risk: riskValue(row[o.riskField]), b: -1, dist: null });
+    });
+
+    // Step 2: join attributes by location
+    var B = o.buildings.map(function (f) { var polys = polygonsOf(f.geometry); return { f: f, polys: polys, bbox: polys.length ? bboxOf(polys) : null }; });
+    var nonPoly = B.filter(function (b) { return !b.polys.length; }).length;
+    var cell = 0.001, grid = new Grid(cell);
+    B.forEach(function (b, i) { if (b.bbox) grid.insert(b.bbox, i); });
+    var near = o.joinMode === 'nearest', maxD = Math.max(0, +o.maxDist || 0);
+    points.forEach(function (pt) {
+      var dLat = near ? maxD / M_LAT : 0, dLon = near ? maxD / (M_LON * Math.cos(pt.lat * Math.PI / 180)) : 0;
+      var cand = grid.query([pt.lon - dLon, pt.lat - dLat, pt.lon + dLon, pt.lat + dLat], B.length);
+      if (!near) {
+        for (var k = 0; k < cand.length; k++) {
+          var b = B[cand[k]];
+          if (pt.lon >= b.bbox[0] && pt.lon <= b.bbox[2] && pt.lat >= b.bbox[1] && pt.lat <= b.bbox[3] && inPolys(pt.lon, pt.lat, b.polys)) { pt.b = cand[k]; pt.dist = 0; break; }
+        }
+      } else {
+        var best = Infinity, bi = -1;
+        for (var m = 0; m < cand.length; m++) {
+          var d = distToPolys(pt.lon, pt.lat, B[cand[m]].polys);
+          if (d < best) { best = d; bi = cand[m]; }
+        }
+        if (bi >= 0 && best <= maxD) { pt.b = bi; pt.dist = best; }
+      }
+    });
+    var groups = new Map();
+    points.forEach(function (pt, k) { if (pt.b >= 0) { if (!groups.has(pt.b)) groups.set(pt.b, []); groups.get(pt.b).push(k); } });
+
+    var rf = o.riskField || 'risk';
+    var withRisk = [], recs = [];
+    Array.from(groups.keys()).sort(function (a, b) { return a - b; }).forEach(function (bi) {
+      var pts = groups.get(bi).map(function (k) { return points[k]; });
+      var nums = pts.map(function (p) { return p.risk; }).filter(function (v) { return typeof v === 'number'; });
+      var agg = null;
+      if (o.multiMode === 'max') agg = nums.length ? Math.max.apply(null, nums) : pts[0].risk;
+      if (o.multiMode === 'mean') agg = nums.length ? Math.round(nums.reduce(function (a, b) { return a + b; }, 0) / nums.length * 1e6) / 1e6 : pts[0].risk;
+      var rec = { b: bi, hh: pts.length, risk: o.multiMode === 'each' ? (nums.length ? Math.max.apply(null, nums) : pts[0].risk) : agg, featIdx: [] };
+      if (o.multiMode === 'each') {
+        pts.forEach(function (p) {
+          var props = Object.assign({}, B[bi].f.properties || {}); props[rf] = p.risk;
+          rec.featIdx.push(withRisk.length);
+          withRisk.push({ type: 'Feature', properties: props, geometry: B[bi].f.geometry });
+        });
+      } else {
+        var props = Object.assign({}, B[bi].f.properties || {}); props[rf] = agg; props.hh_count = pts.length;
+        rec.featIdx.push(withRisk.length);
+        withRisk.push({ type: 'Feature', properties: props, geometry: B[bi].f.geometry });
+      }
+      recs.push(rec);
+    });
+
+    // Steps 3+4: select by location (intersects / within) and extract
+    var H = buildHazard(o.hazard);
+    var affected = [], affRecs = [];
+    recs.forEach(function (rec) {
+      var b = B[rec.b];
+      rec.hit = intersectsHazard(b.polys, b.bbox, H);
+      if (rec.hit) { affRecs.push(rec); rec.featIdx.forEach(function (fi) { affected.push(withRisk[fi]); }); }
+    });
+
+    var matched = points.filter(function (p) { return p.b >= 0; }).length;
+    var affHH = affRecs.reduce(function (a, r) { return a + r.hh; }, 0);
+    // risk bands over affected households
+    var hhRisks = [];
+    affRecs.forEach(function (r) { groups.get(r.b).forEach(function (k) { if (typeof points[k].risk === 'number') hhRisks.push(points[k].risk); }); });
+    var allRisks = points.map(function (p) { return p.risk; }).filter(function (v) { return typeof v === 'number'; });
+    var lo = allRisks.length ? Math.min.apply(null, allRisks) : 0, hi = allRisks.length ? Math.max.apply(null, allRisks) : 1;
+    var unit = lo >= 0 && hi <= 1;
+    if (unit) { lo = 0; hi = 1; }
+    var t1 = lo + (hi - lo) / 3, t2 = lo + 2 * (hi - lo) / 3;
+    var bands = [0, 0, 0];
+    hhRisks.forEach(function (v) { bands[v < t1 ? 0 : v < t2 ? 1 : 2]++; });
+
+    return {
+      points: points, invalid: invalid, matched: matched, nonPoly: nonPoly,
+      B: B, recs: recs, affRecs: affRecs, groups: groups,
+      withRisk: { type: 'FeatureCollection', features: withRisk },
+      affected: { type: 'FeatureCollection', features: affected },
+      affHH: affHH, bands: bands, thresholds: [t1, t2], range: [lo, hi], unitRange: unit,
+      hazardParts: H.parts.length, centroid: centroid
+    };
+  }
+
+  function band(v, th) { return typeof v !== 'number' ? -1 : v < th[0] ? 0 : v < th[1] ? 1 : 2; }
+
+  return { run: run, polygonsOf: polygonsOf, bboxOf: bboxOf, inPolys: inPolys, distToPolys: distToPolys, intersectsHazard: intersectsHazard, buildHazard: buildHazard, parseNum: parseNum, band: band, centroid: centroid };
+})();
+if (typeof module !== 'undefined') module.exports = RELIF;
+
+</script>
+<script>
+/* Synthetic example: a riverside village. Not real survey data. */
+var RELIF_EXAMPLE = (function () {
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function make() {
+    var R = rng(20261119), lat0 = 20.4255, lon0 = 99.8838;
+    var ky = 110574, kx = 111320 * Math.cos(lat0 * Math.PI / 180);
+    function ll(x, y) { return [+(lon0 + x / kx).toFixed(7), +(lat0 + y / ky).toFixed(7)]; }
+    function river(y) { return -150 + 55 * Math.sin(y / 170); }
+    function gauss() { return Math.sqrt(-2 * Math.log(R() + 1e-9)) * Math.cos(2 * Math.PI * R()); }
+
+    var buildings = [], centers = [];
+    for (var r = 0; r < 15; r++) for (var c = 0; c < 12; c++) {
+      var y = -280 + r * 40 + (R() - 0.5) * 8;
+      var x = river(y) + 45 + c * 30 + (R() - 0.5) * 6;
+      if (R() < 0.18) continue;
+      var w = 8 + R() * 7, h = 7 + R() * 6, a = (R() - 0.5) * 0.35;
+      var pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(function (p) {
+        return ll(x + p[0] * Math.cos(a) - p[1] * Math.sin(a), y + p[0] * Math.sin(a) + p[1] * Math.cos(a));
+      });
+      pts.push(pts[0]);
+      buildings.push({ type: 'Feature', properties: { osm_id: 'example-' + (1001 + buildings.length), building: R() < 0.85 ? 'house' : 'yes' }, geometry: { type: 'Polygon', coordinates: [pts] } });
+      centers.push([x, y, w, h]);
+    }
+
+    var left = [], right = [];
+    for (var yy = -340; yy <= 340; yy += 20) {
+      var rx = river(yy);
+      left.push(ll(rx - 35 - R() * 10, yy));
+      right.push(ll(rx + 175 + 70 * Math.sin(yy / 115) + (R() - 0.5) * 18, yy));
+    }
+    var ring = left.concat(right.reverse()); ring.push(ring[0]);
+    var hazard = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { event: 'Example flood extent', source: 'synthetic' }, geometry: { type: 'Polygon', coordinates: [ring] } }] };
+
+    var idx = centers.map(function (_, i) { return i; });
+    for (var i = idx.length - 1; i > 0; i--) { var j = Math.floor(R() * (i + 1)); var t = idx[i]; idx[i] = idx[j]; idx[j] = t; }
+    var rows = [], raws = [];
+    idx.slice(0, 78).forEach(function (bi, n) {
+      var cc = centers[bi];
+      var gx = cc[0] + gauss() * 5.5, gy = cc[1] + gauss() * 5.5;
+      var dist = cc[0] - river(cc[1]);
+      var exposure = Math.max(0, Math.min(1, 1 - (dist - 40) / 360));
+      var vuln = 0.2 + R() * 0.7, coping = 0.2 + R() * 0.7;
+      var raw = exposure * 0.5 + vuln * 0.3 + (1 - coping) * 0.2;
+      raws.push(raw);
+      var p = ll(gx, gy);
+      rows.push({ _id: 4100 + n, household_code: 'HH-' + String(n + 1).padStart(3, '0'), _location_latitude: p[1], _location_longitude: p[0], hh_size: 1 + Math.floor(R() * 7), exposure_score: +exposure.toFixed(3), vulnerability_score: +vuln.toFixed(3), coping_capacity_score: +coping.toFixed(3), raw: raw });
+    });
+    var mn = Math.min.apply(null, raws), mx = Math.max.apply(null, raws);
+    rows.forEach(function (r) { r.risk_normalized = +((r.raw - mn) / (mx - mn)).toFixed(3); delete r.raw; });
+    // a second household sharing a building, and two rows with no GPS fix
+    var dup = Object.assign({}, rows[3]); dup._id = 4190; dup.household_code = 'HH-079'; dup.risk_normalized = 0.412; rows.push(dup);
+    rows.push({ _id: 4191, household_code: 'HH-080', _location_latitude: '', _location_longitude: '', hh_size: 3, exposure_score: '', vulnerability_score: 0.5, coping_capacity_score: 0.4, risk_normalized: 0.38 });
+    rows.push({ _id: 4192, household_code: 'HH-081', _location_latitude: '', _location_longitude: '', hh_size: 5, exposure_score: '', vulnerability_score: 0.7, coping_capacity_score: 0.3, risk_normalized: 0.61 });
+
+    var fields = Object.keys(rows[0]);
+    var csv = fields.join(',') + '\n' + rows.map(function (r) { return fields.map(function (f) { return r[f]; }).join(','); }).join('\n');
+    return { csv: csv, buildings: { type: 'FeatureCollection', features: buildings }, hazard: hazard };
+  }
+  return { make: make };
+})();
+if (typeof module !== 'undefined') module.exports = RELIF_EXAMPLE;
+
+</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var S = { rows: null, fields: [], buildings: null, hazard: null, result: null, example: false, osmKey: null, osmFC: null, fileFC: null };
+  var map, layers = {}, renderer, baseLayer = null, tileFails = 0, tileOk = 0, fetchCtl = null;
+  /* Inside Claude's preview, requests to other servers are blocked. */
+  var SANDBOX = !!(window.claude && typeof window.claude.use === 'function') || /(^|\.)claude(usercontent)?\.(ai|com)$/i.test(location.hostname);
+  var BASEMAPS = {
+    hot: { url: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', o: { subdomains: 'abc', maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, style by <a href="https://www.hotosm.org/">HOT</a>, hosted by <a href="https://openstreetmap.fr/">OSM France</a>' } },
+    osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', o: { maxZoom: 21, maxNativeZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' } },
+    esri: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', o: { maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community' } }
+  };
+  function srcOSM() { return $('srcOsm').checked; }
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function fmt(n) { return typeof n === 'number' ? n.toLocaleString('en-US') : n; }
+  function fmtRisk(v) { return typeof v === 'number' ? (Math.round(v * 1000) / 1000).toString() : (v == null ? '—' : String(v)); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  /* ---------- map ---------- */
+  function initMap() {
+    if (typeof L === 'undefined') { $('map').innerHTML = '<p style="padding:16px">The map library did not load. Results below still work.</p>'; return; }
+    renderer = L.canvas({ padding: 0.5, tolerance: 4 });
+    map = L.map('map', { renderer: renderer, preferCanvas: true, zoomSnap: 0.25, maxZoom: 21 }).setView([15.5, 101], 6);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+    map.on('click', function () { $('info').classList.remove('on'); });
+    var saved = null; try { saved = localStorage.getItem('relif-basemap'); } catch (e) {}
+    $('basemap').value = SANDBOX ? 'none' : (saved && (BASEMAPS[saved] || saved === 'none') ? saved : 'hot');
+    setBasemap($('basemap').value);
+    $('basemap').addEventListener('change', function () { try { localStorage.setItem('relif-basemap', $('basemap').value); } catch (e) {} setBasemap($('basemap').value); });
+  }
+  function setBasemap(key) {
+    if (!map) return;
+    if (baseLayer) { map.removeLayer(baseLayer); baseLayer = null; }
+    tileFails = 0; tileOk = 0; $('baseNote').classList.add('hidden');
+    var b = BASEMAPS[key]; if (!b) return;
+    baseLayer = L.tileLayer(b.url, b.o).addTo(map);
+    baseLayer.on('tileload', function () { tileOk++; });
+    baseLayer.on('tileerror', function () {
+      tileFails++;
+      if (tileFails >= 4 && tileOk === 0) {
+        $('baseNote').textContent = SANDBOX ? 'Basemaps can\'t load inside the Claude preview. Open the hosted version.' : 'This basemap isn\'t loading. Check your connection, or try another basemap.' + (location.protocol === 'file:' && key !== 'esri' ? ' OSM tiles need the page served from a web address, not opened as a file.' : '');
+        $('baseNote').classList.remove('hidden');
+      }
+    });
+  }
+  function bandColor(v) {
+    var r = S.result; if (!r) return css('--none');
+    var b = RELIF.band(v, r.thresholds);
+    return b === 0 ? css('--low') : b === 1 ? css('--mid') : b === 2 ? css('--high') : css('--none');
+  }
+  function clearLayers() { Object.keys(layers).forEach(function (k) { if (layers[k] && map) map.removeLayer(layers[k]); }); layers = {}; }
+  function showInfo(rows) {
+    $('infoBody').innerHTML = '<table>' + rows.map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>';
+    $('info').classList.add('on');
+  }
+  function bLabel(props, i) { return (props && (props.osm_id || props.id || props.fid || props.name)) || ('#' + (i + 1)); }
+
+  function draw(fit) {
+    if (!map) return;
+    clearLayers();
+    var r = S.result, bounds = L.latLngBounds([]);
+    var hz = css('--hazard'), none = css('--none'), ink = css('--ink'), mid = css('--mid');
+    if (S.hazard) {
+      layers.hazard = L.geoJSON(S.hazard, { renderer: renderer, interactive: false, style: { color: hz, weight: 1.5, dashArray: '5 4', fillColor: hz, fillOpacity: 0.16 } }).addTo(map);
+      bounds.extend(layers.hazard.getBounds());
+    }
+    if (S.buildings) {
+      var recByB = new Map(); if (r) r.recs.forEach(function (rec) { recByB.set(rec.b, rec); });
+      layers.build = L.geoJSON(S.buildings, {
+        renderer: renderer,
+        style: function (f) {
+          var rec = recByB.get(f.__i);
+          if (!rec) return { color: none, weight: 0.6, fillColor: none, fillOpacity: 0.35 };
+          return { color: rec.hit ? ink : bandColor(rec.risk), weight: rec.hit ? 2 : 0.8, fillColor: bandColor(rec.risk), fillOpacity: 0.9 };
+        },
+        onEachFeature: function (f, lyr) {
+          lyr.on('click', function (e) {
+            L.DomEvent.stopPropagation(e);
+            var rec = recByB.get(f.__i), rows = [['Building', bLabel(f.properties, f.__i)]];
+            if (rec) {
+              rows.push([$('riskField').value || 'risk', fmtRisk(rec.risk) + (rec.hh > 1 && $('multi').value === 'each' ? ' (highest of ' + rec.hh + ')' : '')]);
+              rows.push(['Households', rec.hh]); rows.push(['In hazard', rec.hit ? 'Yes' : 'No']);
+            } else rows.push(['Survey', r ? 'No household matched' : 'Run the model to join risk']);
+            showInfo(rows);
+          });
+        }
+      }).addTo(map);
+      bounds = layers.build.getBounds();
+    }
+    if (r) {
+      var g = L.layerGroup();
+      r.points.forEach(function (p) {
+        var m = p.b >= 0;
+        L.circleMarker([p.lat, p.lon], { renderer: renderer, radius: m ? 3 : 4, color: m ? ink : mid, weight: m ? 1 : 2, fillColor: ink, fillOpacity: m ? 0.9 : 0 })
+          .on('click', function (e) {
+            L.DomEvent.stopPropagation(e);
+            var row = S.rows[p.i], rows = [];
+            var id = row._id || row.household_code || row.id; if (id) rows.push(['Household', id]);
+            rows.push([$('riskField').value || 'risk', fmtRisk(p.risk)]);
+            rows.push(['Building', m ? bLabel(S.buildings.features[p.b].properties, p.b) : 'Not matched']);
+            if (m && p.dist) rows.push(['Distance to footprint', p.dist.toFixed(1) + ' m']);
+            showInfo(rows);
+          }).addTo(g);
+      });
+      layers.pts = g.addTo(map);
+    } else if (S.rows) {
+      var g2 = L.layerGroup();
+      S.rows.forEach(function (row) {
+        var la = RELIF.parseNum(row[$('latField').value]), lo = RELIF.parseNum(row[$('lonField').value]);
+        if (isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) L.circleMarker([la, lo], { renderer: renderer, radius: 3, color: ink, weight: 1, fillColor: ink, fillOpacity: 0.7, interactive: false }).addTo(g2);
+      });
+      layers.pts = g2.addTo(map);
+    }
+    if (fit && bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20] });
+    else if (fit && layers.pts && layers.pts.getLayers().length) map.fitBounds(L.featureGroup(layers.pts.getLayers()).getBounds(), { padding: [20, 20] });
+  }
+
+  /* ---------- inputs ---------- */
+  function pickField(fields, prefs, re) {
+    for (var i = 0; i < prefs.length; i++) if (fields.indexOf(prefs[i]) >= 0) return prefs[i];
+    for (var j = 0; j < fields.length; j++) if (re.test(fields[j])) return fields[j];
+    return fields[0] || '';
+  }
+  function fillSelect(sel, fields, val) {
+    sel.innerHTML = fields.map(function (f) { return '<option' + (f === val ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('');
+  }
+  function setSurvey(rows, fields, name) {
+    S.rows = rows; S.fields = fields;
+    fillSelect($('latField'), fields, pickField(fields, ['_location_latitude', 'latitude', 'lat', 'Latitude', 'y'], /lat/i));
+    fillSelect($('lonField'), fields, pickField(fields, ['_location_longitude', 'longitude', 'lon', 'lng', 'Longitude', 'x'], /lon|lng/i));
+    fillSelect($('riskField'), fields, pickField(fields, ['risk_normalized', 'risk', 'risk_score'], /risk/i));
+    $('nSurvey').innerHTML = '<b>' + esc(name) + '</b><br>' + fmt(rows.length) + ' rows, ' + fields.length + ' columns';
+    $('eSurvey').textContent = '';
+  }
+  function parseCSV(text, name) {
+    var res = Papa.parse(text, { header: true, skipEmptyLines: 'greedy', transformHeader: function (h) { return h.trim(); } });
+    if (!res.data.length) throw new Error('No rows found in this CSV.');
+    setSurvey(res.data, res.meta.fields, name);
+  }
+  function toFC(obj) {
+    if (Array.isArray(obj)) return { type: 'FeatureCollection', features: obj.reduce(function (a, fc) { return a.concat(toFC(fc).features); }, []) };
+    if (obj.type === 'FeatureCollection') return obj;
+    if (obj.type === 'Feature') return { type: 'FeatureCollection', features: [obj] };
+    if (obj.type && obj.coordinates) return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: obj }] };
+    throw new Error('This file is not GeoJSON.');
+  }
+  function checkPolys(fc, what) {
+    var polys = 0, sample = null;
+    fc.features.forEach(function (f, i) { f.__i = i; var p = RELIF.polygonsOf(f.geometry); if (p.length) { polys++; if (!sample) sample = p[0][0][0]; } });
+    if (!polys) throw new Error('No polygons found. ' + what + ' must be polygon features.');
+    if (sample && (Math.abs(sample[0]) > 180 || Math.abs(sample[1]) > 90)) throw new Error('Coordinates look projected (e.g. UTM). Export the layer as GeoJSON in EPSG:4326 and try again.');
+    if (fc.crs && fc.crs.properties && /EPSG::?(3\d{3,}|2\d{4})/.test(fc.crs.properties.name || '') && !/4326|CRS84/.test(fc.crs.properties.name)) throw new Error('This file is in ' + fc.crs.properties.name + '. Export it again in EPSG:4326.');
+    return polys;
+  }
+  function readGeo(file) {
+    var isZip = /\.zip$/i.test(file.name);
+    if (isZip) {
+      if (typeof shp === 'undefined') return Promise.reject(new Error('Shapefile support did not load. Export the layer as GeoJSON instead.'));
+      return file.arrayBuffer().then(function (buf) { return shp(buf); }).then(toFC);
+    }
+    return file.text().then(function (t) { return toFC(JSON.parse(t)); });
+  }
+  function setGeo(kind, fc, name) {
+    var what = kind === 'buildings' ? 'Buildings' : 'The disaster event';
+    var n = checkPolys(fc, what);
+    S[kind] = fc; if (kind === 'buildings') S.fileFC = fc;
+    var el = kind === 'buildings' ? $('nBuild') : $('nHaz');
+    el.innerHTML = '<b>' + esc(name) + '</b><br>' + fmt(n) + ' polygon features' + (n < fc.features.length ? ' (' + fmt(fc.features.length - n) + ' non-polygon skipped)' : '');
+  }
+  function leaveExample() {
+    if (!S.example) return;
+    S.example = false; $('exBanner').classList.remove('on');
+  }
+  function wire(dropId, inputId, errId, handler) {
+    var drop = $(dropId), input = $(inputId);
+    function take(file) {
+      if (!file) return;
+      if (S.example) { S.example = false; $('exBanner').classList.remove('on'); S.rows = null; S.buildings = null; S.fileFC = null; S.hazard = null; resetNames(); if (!SANDBOX) { $('srcOsm').checked = true; applySource(); } }
+      $(errId).textContent = '';
+      S.result = null; resetResults();
+      Promise.resolve().then(function () { return handler(file); }).then(function () { draw(true); updateRun(); })
+        .catch(function (e) { $(errId).textContent = (e && e.message) || 'Could not read this file.'; draw(true); updateRun(); });
+    }
+    input.addEventListener('change', function () { take(input.files[0]); input.value = ''; });
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); });
+  }
+  function resetNames() {
+    $('nSurvey').textContent = 'KoBo / ODK export with GPS columns';
+    $('nBuild').textContent = 'GeoJSON or zipped shapefile, polygons';
+    $('nHaz').textContent = 'Hazard extent polygons (flood, landslide…)';
+    ['latField', 'lonField', 'riskField'].forEach(function (id) { $(id).innerHTML = ''; });
+  }
+  function applySource() {
+    var osm = srcOSM();
+    $('osmBox').classList.toggle('hidden', !osm);
+    $('dropBuild').classList.toggle('hidden', osm);
+    $('eBuild').textContent = '';
+    S.buildings = osm ? S.osmFC : S.fileFC;
+  }
+  $('srcOsm').addEventListener('change', function () { applySource(); S.result = null; resetResults(); draw(false); updateRun(); });
+  $('srcFile').addEventListener('change', function () { applySource(); S.result = null; resetResults(); draw(false); updateRun(); });
+  function updateRun() {
+    var missing = [];
+    if (!S.rows) missing.push('survey'); if (!S.buildings && !srcOSM()) missing.push('buildings'); if (!S.hazard) missing.push('disaster event');
+    $('runBtn').disabled = missing.length > 0;
+    $('status').textContent = missing.length ? 'Add the ' + missing.join(', ') + ' to run.' : (S.result ? '' : 'Ready to run.');
+  }
+
+  /* ---------- results ---------- */
+  function resetResults() {
+    ['p1', 'p2', 'p3', 'p4', 'tB', 'tH', 'tU'].forEach(function (id) { $(id).textContent = '–'; });
+    ['tBs', 'tHs', 'tUs'].forEach(function (id) { $(id).textContent = ''; });
+    $('tUtile').classList.remove('warn');
+    $('bands').innerHTML = ''; $('bandkey').innerHTML = '<span>Run the model to see the risk breakdown.</span>';
+    $('tbody').innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No results yet.</td></tr>';
+    $('info').classList.remove('on');
+  }
+  function bandLabels(r) {
+    var t = r.thresholds, f = function (v) { return (Math.round(v * 100) / 100).toString(); };
+    return ['Low (< ' + f(t[0]) + ')', 'Medium (' + f(t[0]) + '–' + f(t[1]) + ')', 'High (≥ ' + f(t[1]) + ')'];
+  }
+  function render() {
+    var r = S.result, each = $('multi').value === 'each';
+    $('p1').textContent = fmt(r.points.length); $('p1s').textContent = 'households with GPS' + (r.invalid ? ' (' + r.invalid + ' rows skipped)' : '');
+    $('p2').textContent = fmt(r.recs.length); $('p2s').textContent = 'buildings with risk' + (each && r.withRisk.features.length !== r.recs.length ? ' (' + fmt(r.withRisk.features.length) + ' rows)' : '');
+    $('p3').textContent = fmt(r.affRecs.length); $('p3s').textContent = 'intersect the hazard';
+    $('p4').textContent = fmt(r.affected.features.length); $('p4s').textContent = 'rows in Buildings Affected';
+
+    $('tB').textContent = fmt(r.affRecs.length);
+    $('tBs').textContent = 'of ' + fmt(r.recs.length) + ' surveyed buildings';
+    $('tH').textContent = fmt(r.affHH);
+    $('tHs').textContent = 'of ' + fmt(r.points.length) + ' households with GPS';
+    var un = r.points.length - r.matched, pct = r.points.length ? un / r.points.length : 0;
+    $('tU').textContent = fmt(un);
+    $('tUs').innerHTML = (r.invalid ? fmt(r.invalid) + ' more rows had no usable GPS. ' : '') + (pct > 0.1 ? '<span class="chip">' + Math.round(pct * 100) + '% dropped' + ($('jInside').checked ? ': try nearest footprint' : ': try a larger distance') + '</span>' : (un ? 'These are left out of both outputs.' : 'Every household found a building.'));
+    $('tUtile').classList.toggle('warn', pct > 0.1);
+
+    var labels = bandLabels(r), cols = ['var(--low)', 'var(--mid)', 'var(--high)'], tot = r.bands[0] + r.bands[1] + r.bands[2];
+    $('lgLow').textContent = labels[0] + ' risk'; $('lgMid').textContent = labels[1] + ' risk'; $('lgHigh').textContent = labels[2] + ' risk';
+    $('bands').innerHTML = tot ? r.bands.map(function (n, i) { return n ? '<div style="flex:' + n + ';background:' + cols[i] + '">' + n + '</div>' : ''; }).join('') : '';
+    $('bandkey').innerHTML = tot ? r.bands.map(function (n, i) { return '<span><i style="background:' + cols[i] + '"></i>' + labels[i] + ': ' + n + ' (' + Math.round(n / tot * 100) + '%)</span>'; }).join('') + (r.unitRange ? '' : '<span>Bands are thirds of the risk range in your data.</span>')
+      : '<span>No affected households with a numeric risk value.</span>';
+
+    var recs = r.affRecs.slice().sort(function (a, b) { var x = typeof a.risk === 'number' ? a.risk : -Infinity, y = typeof b.risk === 'number' ? b.risk : -Infinity; return y - x; });
+    $('tbody').innerHTML = recs.length ? recs.map(function (rec) {
+      var c = r.centroid(r.B[rec.b].polys), b = RELIF.band(rec.risk, r.thresholds);
+      var col = b === 0 ? 'var(--low)' : b === 1 ? 'var(--mid)' : b === 2 ? 'var(--high)' : 'var(--none)';
+      return '<tr data-b="' + rec.b + '" tabindex="0"><td>' + osmLink(bLabel(r.B[rec.b].f.properties, rec.b)) + '</td><td><span class="pill" style="background:' + col + '">' + esc(fmtRisk(rec.risk)) + '</span></td><td>' + rec.hh + '</td><td>' + c[1].toFixed(6) + '</td><td>' + c[0].toFixed(6) + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" style="color:var(--muted)">No surveyed buildings fall in the hazard area.</td></tr>';
+    $('dl1s').textContent = fmt(r.withRisk.features.length) + ' features, GeoJSON (.json)';
+    $('dl2s').textContent = fmt(r.affected.features.length) + ' features, GeoJSON (.json)';
+  }
+  function osmLink(label) {
+    var s = String(label);
+    return /^(way|relation)\/\d+$/.test(s) ? '<a href="https://www.openstreetmap.org/' + s + '" target="_blank" rel="noopener">' + esc(s) + '</a>' : esc(s);
+  }
+  function zoomTo(bi) {
+    if (!map || !S.result) return;
+    var bb = S.result.B[bi].bbox;
+    map.fitBounds([[bb[1], bb[0]], [bb[3], bb[2]]], { maxZoom: 19, padding: [60, 60] });
+    var rec = S.result.recs.find(function (x) { return x.b === bi; });
+    showInfo([['Building', bLabel(S.result.B[bi].f.properties, bi)], [$('riskField').value, fmtRisk(rec.risk)], ['Households', rec.hh], ['In hazard', 'Yes']]);
+  }
+  $('tbody').addEventListener('click', function (e) { if (e.target.closest('a')) return; var tr = e.target.closest('tr[data-b]'); if (tr) zoomTo(+tr.dataset.b); });
+  $('tbody').addEventListener('keydown', function (e) { var tr = e.target.closest('tr[data-b]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); zoomTo(+tr.dataset.b); } });
+
+  function surveyPoints() {
+    var la = $('latField').value, lo = $('lonField').value, out = [];
+    S.rows.forEach(function (row) {
+      var y = RELIF.parseNum(row[la]), x = RELIF.parseNum(row[lo]);
+      if (isFinite(y) && isFinite(x) && Math.abs(y) <= 90 && Math.abs(x) <= 180 && !(x === 0 && y === 0)) out.push({ lat: y, lon: x });
+    });
+    return out;
+  }
+  function setRunBusy(busy) {
+    $('runBtn').textContent = busy ? 'Cancel download' : 'Run model';
+    $('runBtn').disabled = false;
+  }
+  function ensureOSM() {
+    var pts = surveyPoints();
+    if (!pts.length) return Promise.reject(new Error('No survey rows have usable coordinates. Check the latitude and longitude fields.'));
+    var pad = ($('jNear').checked ? Math.max(0, +$('maxDist').value || 0) : 0) + 50;
+    var tiles = RELIF_OSM.tilesForPoints(pts, pad);
+    var key = tiles.map(function (t) { return t.key; }).sort().join(';') + '|' + pad + '|' + $('endpoint').value.trim();
+    if (S.osmKey === key && S.osmFC) return Promise.resolve(S.osmFC);
+    if (tiles.length > 400) return Promise.reject(new Error('Your survey points spread over ' + tiles.length + ' map tiles, which is too many to download from the public OSM server. Upload a buildings file for this area instead.'));
+    fetchCtl = new AbortController(); setRunBusy(true);
+    $('osmStatus').innerHTML = 'Downloading buildings from OpenStreetMap…';
+    return RELIF_OSM.fetchBuildings(pts, pad, {
+      endpoint: $('endpoint').value.trim() || null, signal: fetchCtl.signal,
+      onProgress: function (i, n, got) { $('status').textContent = 'Downloading OSM buildings: area ' + (i + 1) + ' of ' + n + (got ? ', ' + fmt(got) + ' buildings so far' : '') + '…'; }
+    }).then(function (fc) {
+      fetchCtl = null; setRunBusy(false);
+      fc.features.forEach(function (f, i) { f.__i = i; });
+      S.osmFC = fc; S.osmKey = key; S.buildings = fc;
+      var when = fc.osm_base ? new Date(fc.osm_base).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      $('osmStatus').innerHTML = '<b>' + fmt(fc.features.length) + ' OSM buildings</b> around your survey points, from ' + fc.tiles + ' download area' + (fc.tiles > 1 ? 's' : '') + (when ? '. OSM data as of ' + esc(when) : '') + '.';
+      if (!fc.features.length) throw new Error('OpenStreetMap has no buildings mapped around your survey points yet. You could map them through the HOT Tasking Manager, or upload a buildings file.');
+      return fc;
+    }, function (e) {
+      fetchCtl = null; setRunBusy(false);
+      if (e && e.name === 'AbortError') { $('osmStatus').textContent = 'Download cancelled.'; throw new Error('Download cancelled.'); }
+      var msg = e instanceof TypeError
+        ? (SANDBOX ? 'The Claude preview blocks connections to OpenStreetMap. Open the hosted version of this page, or upload a buildings file.' : 'Could not reach the OSM server. Check your internet connection, or try another Overpass server.')
+        : e.message;
+      $('osmStatus').textContent = 'Download failed.';
+      throw new Error(msg);
+    });
+  }
+  function runModel() {
+    if (fetchCtl) { fetchCtl.abort(); return; }
+    if (!S.rows || !S.hazard || (!srcOSM() && !S.buildings)) return;
+    $('status').textContent = 'Running…'; $('eBuild').textContent = '';
+    var ready = srcOSM() ? ensureOSM() : Promise.resolve(S.buildings);
+    ready.then(function () { draw(true); go(); }, function (e) { $('status').textContent = ''; $('eBuild').textContent = e.message; $('runBtn').disabled = false; });
+  }
+  function go() {
+    $('status').textContent = 'Running…'; $('runBtn').disabled = true;
+    setTimeout(function () {
+      try {
+        var t0 = performance.now();
+        S.result = RELIF.run({
+          rows: S.rows, latField: $('latField').value, lonField: $('lonField').value, riskField: $('riskField').value,
+          buildings: S.buildings.features, hazard: S.hazard.features,
+          joinMode: $('jInside').checked ? 'inside' : 'nearest', maxDist: +$('maxDist').value, multiMode: $('multi').value
+        });
+        render(); draw(false);
+        $('status').textContent = 'Done in ' + Math.max(1, Math.round(performance.now() - t0)) + ' ms.';
+        if (!S.result.points.length) $('status').textContent = 'No rows had usable coordinates. Check the latitude and longitude fields.';
+      } catch (e) { $('status').textContent = 'The model failed: ' + e.message; }
+      $('runBtn').disabled = false;
+    }, 20);
+  }
+  $('runBtn').addEventListener('click', runModel);
+  ['latField', 'lonField', 'riskField', 'multi', 'maxDist', 'jInside', 'jNear'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      if (!S.result) { draw(false); return; }
+      // Re-run straight away unless it would mean a new OSM download.
+      if (srcOSM() && (id === 'latField' || id === 'lonField' || id === 'maxDist' || id === 'jNear' || id === 'jInside')) { S.result = null; resetResults(); draw(false); $('status').textContent = 'Settings changed. Run the model again.'; return; }
+      go();
+    });
+  });
+
+  /* ---------- downloads ---------- */
+  var downloads = null;
+  function cleanFC(fc) { return JSON.stringify({ type: 'FeatureCollection', crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:OGC:1.3:CRS84' } }, features: fc.features.map(function (f) { return { type: 'Feature', properties: f.properties, geometry: f.geometry }; }) }); }
+  function tableCSV() {
+    var r = S.result, rf = $('riskField').value;
+    var lines = ['building,' + rf + ',households,latitude,longitude'];
+    r.affRecs.forEach(function (rec) { var c = r.centroid(r.B[rec.b].polys); lines.push([bLabel(r.B[rec.b].f.properties, rec.b), rec.risk == null ? '' : rec.risk, rec.hh, c[1].toFixed(7), c[0].toFixed(7)].map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')); });
+    return lines.join('\n');
+  }
+  function offer(name, makeData) {
+    if (!S.result) { $('dlStatus').textContent = 'Run the model first.'; return; }
+    var data = makeData();
+    if (downloads) {
+      downloads.save({ filename: name, data: data }).then(function () { $('dlStatus').textContent = 'Saved ' + name + '.'; })
+        .catch(function (e) {
+          var c = e && e.code;
+          if (c === 'declined') $('dlStatus').textContent = 'Download cancelled.';
+          else if (c === 'rate_limited') $('dlStatus').textContent = 'Another download is waiting for your answer. Try again in a moment.';
+          else copyFallback(name, data);
+        });
+    } else copyFallback(name, data);
+  }
+  function copyFallback(name, data) {
+    if (!navigator.clipboard) { $('dlStatus').textContent = 'Downloads are not available here, and the clipboard is blocked.'; return; }
+    navigator.clipboard.writeText(data).then(function () { $('dlStatus').textContent = 'Downloads are not available here, so ' + name + ' was copied to your clipboard. Paste it into a text file with that name.'; })
+      .catch(function () { $('dlStatus').textContent = 'Downloads are not available in this view.'; });
+  }
+  $('dl1').addEventListener('click', function () { offer('relif_buildings_with_risk.json', function () { return cleanFC(S.result.withRisk); }); });
+  $('dl2').addEventListener('click', function () { offer('relif_buildings_affected.json', function () { return cleanFC(S.result.affected); }); });
+  $('dl3').addEventListener('click', function () { offer('relif_buildings_affected.csv', tableCSV); });
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('downloads').then(function (d) { downloads = d; }).catch(function () {});
+  }
+
+  /* ---------- example / clear ---------- */
+  function loadExample() {
+    var ex = RELIF_EXAMPLE.make();
+    S.result = null; S.example = true;
+    $('srcFile').checked = true; applySource();
+    parseCSV(ex.csv, 'example_household_survey.csv');
+    setGeo('buildings', ex.buildings, 'example_buildings.geojson');
+    setGeo('hazard', ex.hazard, 'example_flood_extent.geojson');
+    ['eSurvey', 'eBuild', 'eHaz'].forEach(function (id) { $(id).textContent = ''; });
+    $('exBanner').classList.add('on');
+    draw(true); updateRun(); runModel();
+  }
+  $('exBtn').addEventListener('click', loadExample);
+  $('clearBtn').addEventListener('click', function () {
+    if (fetchCtl) fetchCtl.abort();
+    S = { rows: null, fields: [], buildings: null, hazard: null, result: null, example: false, osmKey: null, osmFC: null, fileFC: null };
+    $('exBanner').classList.remove('on'); resetNames(); resetResults(); clearLayers();
+    $('osmStatus').textContent = 'Buildings are downloaded from OpenStreetMap around your survey points when you run the model.';
+    if (!SANDBOX) $('srcOsm').checked = true; applySource(); updateRun();
+    ['eSurvey', 'eBuild', 'eHaz'].forEach(function (id) { $(id).textContent = ''; });
+  });
+
+  wire('dropSurvey', 'fSurvey', 'eSurvey', function (file) { return file.text().then(function (t) { parseCSV(t, file.name); }); });
+  wire('dropBuild', 'fBuild', 'eBuild', function (file) { return readGeo(file).then(function (fc) { setGeo('buildings', fc, file.name); }); });
+  wire('dropHaz', 'fHaz', 'eHaz', function (file) { return readGeo(file).then(function (fc) { setGeo('hazard', fc, file.name); }); });
+
+  /* restyle on theme change */
+  function restyle() { draw(false); }
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', restyle); } catch (e) {}
+  new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  initMap(); resetResults();
+  if (typeof Papa === 'undefined') { $('eSurvey').textContent = 'The CSV reader did not load. Reload the page.'; }
+  else loadExample();
+})();
+</script>
+</body>
+</html>
