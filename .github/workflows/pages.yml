@@ -1,0 +1,80 @@
+# Fetches the reference layers listed in data/layers.json and deploys the site to GitHub Pages.
+# Setup once: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+# Layer data is never committed. Each deploy fetches fresh copies, so git history stays small.
+name: Refresh layers and deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"   # hourly. GitHub may delay scheduled runs at busy times.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - name: Tests
+        run: |
+          pip install pytest
+          python -m pytest -q tests/py
+          node tests/test_layers.js
+          node tests/test_engine.js > /dev/null
+          node tests/test_osm.js > /dev/null
+
+      # Village layers change once a year: fetch them once a week and reuse the copy in between.
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: weekly
+        uses: actions/cache@v4
+        with:
+          path: data/th/ddpm_*.geojson
+          key: weekly-layers-${{ steps.week.outputs.w }}-${{ hashFiles('data/layers.json') }}
+      - name: Fetch weekly layers
+        if: steps.weekly.outputs.cache-hit != 'true'
+        continue-on-error: true   # an agency being down must not stop the deploy
+        run: python3 scripts/fetch_layers.py --refresh weekly
+
+      - name: Fetch hourly layers
+        continue-on-error: true
+        run: python3 scripts/fetch_layers.py --refresh hourly
+
+      - name: Build page
+        run: python3 build.py
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp index.html _site/
+          cp -r vendor data _site/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
