@@ -1,0 +1,5 @@
+# Reference layer data is fetched at deploy time (scripts/fetch_layers.py), not committed.
+data/*/*.geojson
+__pycache__/
+.pytest_cache/
+_site/
