@@ -1,0 +1,74 @@
+{
+  "_about": "Reference layers per country. scripts/fetch_layers.py fills each `file`; the page lists every layer here and shows it once its file exists. Full register: thailand_layers.yaml in the RELIF Sprint 1 project.",
+  "countries": [
+    {
+      "id": "th",
+      "name": "Thailand",
+      "bounds": [[5.6, 97.3], [20.5, 105.7]],
+      "layers": [
+        {
+          "id": "th_thaiwater_waterlevel",
+          "name": "River water level vs bank",
+          "kind": "waterlevel",
+          "file": "data/th/thaiwater_waterlevel.geojson",
+          "source": "ThaiWater (HII / ONWR)",
+          "source_url": "https://www.thaiwater.net",
+          "license": "Thai Open Government Data",
+          "refresh": "hourly",
+          "fetch": {"connector": "thaiwater_waterlevel"}
+        },
+        {
+          "id": "th_thaiwater_rain_24h",
+          "name": "Rainfall, last 24 hours",
+          "kind": "rain",
+          "file": "data/th/thaiwater_rain_24h.geojson",
+          "source": "ThaiWater (HII / ONWR)",
+          "source_url": "https://www.thaiwater.net",
+          "license": "Thai Open Government Data",
+          "refresh": "hourly",
+          "fetch": {"connector": "thaiwater_rain24h"}
+        },
+        {
+          "id": "th_tmd_cap_warnings",
+          "name": "TMD weather warnings",
+          "kind": "warnings",
+          "file": "data/th/tmd_cap_warnings.geojson",
+          "source": "Thai Meteorological Department (CAP)",
+          "source_url": "https://www.tmd.go.th/en/api/xml/CAP",
+          "license": "TMD public alerts",
+          "refresh": "hourly",
+          "fetch": {"connector": "tmd_cap"}
+        },
+        {
+          "id": "th_ddpm_flood_villages",
+          "name": "Flood-prone villages (DDPM)",
+          "kind": "villages",
+          "file": "data/th/ddpm_flood_villages.geojson",
+          "source": "DDPM Disaster Data Center",
+          "source_url": "https://catalog.disaster.go.th/dataset/dpm-gd017",
+          "license": "Open Data Common",
+          "refresh": "weekly",
+          "fetch": {"connector": "ddpm_villages", "args": {"hazard": "flood"}}
+        },
+        {
+          "id": "th_ddpm_drought_villages",
+          "name": "Drought-prone villages (DDPM)",
+          "kind": "villages",
+          "file": "data/th/ddpm_drought_villages.geojson",
+          "source": "DDPM Disaster Data Center",
+          "source_url": "https://catalog.disaster.go.th/dataset/dpm-gd016",
+          "license": "Open Data Common",
+          "refresh": "weekly",
+          "fetch": {"connector": "ddpm_villages", "args": {"hazard": "drought"}}
+        }
+      ]
+    },
+    {
+      "id": "mn",
+      "name": "Mongolia",
+      "bounds": [[41.5, 87.7], [52.2, 119.9]],
+      "note": "No reference layers yet. Mongolia's secondary data sources (NAMEM forecasts, statistics office, WorldPop, HDX) will be added here.",
+      "layers": []
+    }
+  ]
+}
