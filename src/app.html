@@ -89,7 +89,7 @@ main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .mapbox { position: relative; height: 540px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
 @media (max-width: 640px) { .mapbox { height: 420px; } }
 #map { position: absolute; inset: 0; background: var(--bg); }
-.legend { position: absolute; right: 10px; bottom: 26px; z-index: 900; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
+.legend { position: absolute; right: 10px; bottom: 26px; z-index: 900; max-height: calc(100% - 150px); overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 6px; }
 .legend i.dot { border-radius: 50%; width: 9px; height: 9px; margin: 0 9px 0 2px; }
 .info { position: absolute; left: 10px; bottom: 26px; z-index: 900; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; max-width: 280px; display: none; }
@@ -140,6 +140,18 @@ table.t a { color: var(--hazard); }
 .dl button small { font-weight: 400; color: var(--muted); font-size: 12px; }
 .status { font-size: 12.5px; color: var(--muted); min-height: 1em; margin: 0; }
 
+/* Country + reference layers */
+.reflist { display: flex; flex-direction: column; gap: 2px; }
+.refitem { display: flex; gap: 8px; align-items: flex-start; padding: 5px 2px; border-top: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.refitem:first-child { border-top: 0; }
+.refitem input { margin-top: 4px; accent-color: var(--accent); flex: none; }
+.refitem small { display: block; color: var(--muted); font-size: 12px; }
+.refitem small.bad { color: var(--warn-ink); }
+.refitem.off { cursor: default; color: var(--muted); }
+.legend .lg-h { font-weight: 600; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.legend .lg-h:first-child, .legend #refLegend:empty + .lg-h { margin-top: 0; padding-top: 0; border-top: 0; }
+#refLegend { display: contents; }
+
 /*LEAFLETCSS*/
 /* Leaflet overrides */
 .leaflet-container { background: var(--bg); font-family: var(--font-body); }
@@ -160,6 +172,13 @@ table.t a { color: var(--hazard); }
 
 <div class="wrap">
 <aside>
+  <section class="card" aria-labelledby="s0">
+    <h2 id="s0">Country and reference layers</h2>
+    <label class="f">Country<select id="country"></select></label>
+    <div class="reflist" id="refList"></div>
+    <p class="hint" id="refNote">These layers show on the map without running the model. They are refreshed from the national agencies by the hosting site.</p>
+  </section>
+
   <section class="card" aria-labelledby="s1">
     <div class="step-h"><span class="step-n">1</span><h3 id="s1">Household survey</h3></div>
     <label class="drop" id="dropSurvey"><input type="file" id="fSurvey" accept=".csv,.txt,text/csv"><span class="pick">Choose CSV</span><span class="fname" id="nSurvey">KoBo / ODK export with GPS columns</span></label>
@@ -233,6 +252,8 @@ table.t a { color: var(--hazard); }
       <span class="note hidden" id="baseNote"></span>
     </div>
     <div class="legend" id="legend">
+      <div id="refLegend"></div>
+      <div class="lg-h">Model</div>
       <div><i style="background:var(--hazard);opacity:.35;outline:1.5px dashed var(--hazard)"></i>Disaster event</div>
       <div><i style="background:var(--none);opacity:.45"></i>Building, no survey match</div>
       <div><i style="background:var(--low)"></i><span id="lgLow">Low risk</span></div>
@@ -288,10 +309,19 @@ table.t a { color: var(--hazard); }
 /*EXAMPLE*/
 </script>
 <script>
+/*LAYERS*/
+</script>
+<script>
+/* Copy of data/layers.json, inlined by build.py so the country list works even if data/ is missing. */
+var RELIF_CATALOG = /*LAYERCATALOG*/null;
+</script>
+<script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var S = { rows: null, fields: [], buildings: null, hazard: null, result: null, example: false, osmKey: null, osmFC: null, fileFC: null };
   var map, layers = {}, renderer, baseLayer = null, tileFails = 0, tileOk = 0, fetchCtl = null;
+  /* Reference layers live apart from `layers`, so draw()/Clear all never remove them. */
+  var REF = { country: null, on: {}, cache: {}, lyr: {}, renderer: null };
   /* Inside Claude's preview, requests to other servers are blocked. */
   var SANDBOX = !!(window.claude && typeof window.claude.use === 'function') || /(^|\.)claude(usercontent)?\.(ai|com)$/i.test(location.hostname);
   var BASEMAPS = {
@@ -313,6 +343,9 @@ table.t a { color: var(--hazard); }
     map = L.map('map', { renderer: renderer, preferCanvas: true, zoomSnap: 0.25, maxZoom: 21 }).setView([15.5, 101], 6);
     map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
     map.on('click', function () { $('info').classList.remove('on'); });
+    // Reference layers share the model's canvas: a second canvas on top would swallow clicks.
+    // They are sent to the back, and draw() re-adds model layers, so the model stays on top.
+    REF.renderer = renderer;
     var saved = null; try { saved = localStorage.getItem('relif-basemap'); } catch (e) {}
     $('basemap').value = SANDBOX ? 'none' : (saved && (BASEMAPS[saved] || saved === 'none') ? saved : 'hot');
     setBasemap($('basemap').value);
@@ -667,6 +700,109 @@ table.t a { color: var(--hazard); }
     window.claude.use('downloads').then(function (d) { downloads = d; }).catch(function () {});
   }
 
+  /* ---------- country + reference layers ---------- */
+  var NOUN = { waterlevel: 'stations', rain: 'gauges with rain', villages: 'villages', warnings: 'warning areas' };
+  function countries() { return (typeof RELIF_CATALOG !== 'undefined' && RELIF_CATALOG && RELIF_CATALOG.countries) || []; }
+  function countryById(id) { return countries().filter(function (c) { return c.id === id; })[0] || null; }
+  function initCountries() {
+    var cs = countries();
+    if (!cs.length) { $('country').disabled = true; $('refNote').textContent = 'The country list is missing. Rebuild index.html with python3 build.py.'; return; }
+    $('country').innerHTML = cs.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('');
+    var saved = null; try { saved = localStorage.getItem('relif-country'); } catch (e) {}
+    var id = saved && countryById(saved) ? saved : cs[0].id;
+    $('country').value = id;
+    $('country').addEventListener('change', function () {
+      try { localStorage.setItem('relif-country', $('country').value); } catch (e) {}
+      setCountry($('country').value, true);
+    });
+    $('refList').addEventListener('change', function (e) {
+      var box = e.target.closest('input[data-id]'); if (!box) return;
+      var l = REF.country.layers.filter(function (x) { return x.id === box.dataset.id; })[0];
+      if (l) toggleRef(l, box.checked);
+    });
+    setCountry(id, false);
+  }
+  function setCountry(id, fly) {
+    Object.keys(REF.lyr).forEach(function (k) { if (map) map.removeLayer(REF.lyr[k]); });
+    REF.lyr = {}; REF.on = {}; REF.country = countryById(id);
+    renderRefList(); renderRefLegend();
+    if (fly && map && REF.country.bounds) map.flyToBounds(REF.country.bounds, { duration: 0.8 });
+  }
+  function refStatus(l) {
+    var st = REF.cache[l.id];
+    if (!st) return { t: l.source + ' · refreshed ' + l.refresh };
+    if (st.loading) return { t: 'Loading…' };
+    if (st.err) return { t: st.err, bad: true };
+    var m = st.fc.metadata || {}, n = (st.fc.features || []).length, t;
+    if (!n) t = l.kind === 'warnings' ? 'No active warnings' : 'Nothing to show right now';
+    else t = fmt(n) + ' ' + (NOUN[l.kind] || 'features');
+    if (m.unmapped) t += ' (' + fmt(m.unmapped) + ' without a map area)';
+    var when = RELIF_LAYERS.asOf(m);
+    return { t: t + (when ? ' · as of ' + when : '') + ' · ' + l.source };
+  }
+  function renderRefList() {
+    var c = REF.country;
+    if (!c.layers.length) { $('refList').innerHTML = '<p class="hint">' + esc(c.note || 'No reference layers for this country yet.') + '</p>'; return; }
+    $('refList').innerHTML = c.layers.map(function (l) {
+      var s = refStatus(l);
+      return '<label class="refitem"><input type="checkbox" data-id="' + esc(l.id) + '"' + (REF.on[l.id] ? ' checked' : '') + '>' +
+        '<span>' + esc(l.name) + '<small id="rs_' + esc(l.id) + '"' + (s.bad ? ' class="bad"' : '') + '>' + esc(s.t) + '</small></span></label>';
+    }).join('');
+  }
+  function setRefStatus(l) {
+    var el = $('rs_' + l.id); if (!el) return;
+    var s = refStatus(l); el.textContent = s.t; el.className = s.bad ? 'bad' : '';
+  }
+  function loadRef(l) {
+    var st = REF.cache[l.id];
+    if (st && st.fc) return Promise.resolve(st.fc);
+    REF.cache[l.id] = { loading: true }; setRefStatus(l);
+    return fetch(l.file, { cache: 'no-cache' }).then(function (r) {
+      if (r.status === 404) throw new Error('Not fetched yet. The hosting site fills it on its next scheduled refresh.');
+      if (!r.ok) throw new Error('Could not load this layer (error ' + r.status + ').');
+      return r.json();
+    }).then(function (fc) { REF.cache[l.id] = { fc: fc }; return fc; }, function (e) {
+      var msg = SANDBOX ? 'Layers can\'t load inside the Claude preview. Open the hosted version.'
+        : location.protocol === 'file:' ? 'Layers need the page served from a web address, not opened as a file.'
+        : e instanceof TypeError ? 'Could not load this layer. Check your connection.' : e.message;
+      REF.cache[l.id] = { err: msg };
+      throw e;
+    });
+  }
+  function toggleRef(l, on) {
+    if (!map) return;
+    if (!on) {
+      delete REF.on[l.id];
+      if (REF.lyr[l.id]) { map.removeLayer(REF.lyr[l.id]); delete REF.lyr[l.id]; }
+      renderRefLegend(); return;
+    }
+    REF.on[l.id] = true;
+    loadRef(l).then(function (fc) {
+      if (!REF.on[l.id] || REF.lyr[l.id]) return;   // switched off, or another country, meanwhile
+      REF.lyr[l.id] = RELIF_LAYERS.toLeaflet(L, l.kind, fc, {
+        pane: 'overlayPane', renderer: REF.renderer,
+        onClick: function (rows, e) { L.DomEvent.stopPropagation(e); showInfo(rows.concat([['Source', l.source]])); }
+      }).addTo(map);
+      REF.lyr[l.id].bringToBack();
+      setRefStatus(l); renderRefLegend();
+    }, function () {
+      delete REF.on[l.id]; setRefStatus(l);
+      var box = document.querySelector('#refList input[data-id="' + l.id + '"]'); if (box) box.checked = false;
+    });
+  }
+  function renderRefLegend() {
+    var html = '';
+    (REF.country ? REF.country.layers : []).forEach(function (l) {
+      var st = REF.cache[l.id];
+      if (!REF.on[l.id] || !st || !st.fc || !st.fc.features.length) return;
+      var lg = RELIF_LAYERS.legend(l.kind, st.fc), poly = RELIF_LAYERS.KINDS[l.kind].polygon;
+      html += '<div class="lg-h">' + esc(l.name) + '</div>' + lg.items.map(function (it) {
+        return '<div><i class="' + (poly ? '' : 'dot') + '" style="background:' + it.c + '"></i>' + esc(it.label) + '</div>';
+      }).join('');
+    });
+    $('refLegend').innerHTML = html;
+  }
+
   /* ---------- example / clear ---------- */
   function loadExample() {
     var ex = RELIF_EXAMPLE.make();
@@ -698,7 +834,7 @@ table.t a { color: var(--hazard); }
   try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', restyle); } catch (e) {}
   new MutationObserver(restyle).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  initMap(); resetResults();
+  initMap(); resetResults(); initCountries();
   if (typeof Papa === 'undefined') { $('eSurvey').textContent = 'The CSV reader did not load. Reload the page.'; }
   else loadExample();
 })();
